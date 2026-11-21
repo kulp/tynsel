@@ -71,7 +71,7 @@ static const enum channel outgoing_channel = CHAN_ZERO;
 
 static AUDIO_CONFIG incoming EEMEM = {
     .channel     = incoming_channel,
-    .window_size = 6,
+    .window_size = 8,
     .threshold   = 256,
     .hysteresis  = 10,
     .offset      = 12,

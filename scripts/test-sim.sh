@@ -9,9 +9,7 @@ here="$(dirname "$0")"
 ${TRAP:-trap} "rm -rf $temp" EXIT
 
 # The hearing direction. The teletype answers on channel 1, the firmware
-# demodulates it and writes what it hears to the host link. The demodulator
-# invents one leading byte at the start of a padded transmission, which soylent's
-# PLAN.md records as a residual, so the first byte is skipped.
+# demodulates that and writes what it hears to the host link.
 printf 'hello from the terminal' > "$temp/want"
 printf 'hello from the terminal' | "$GEN" -C 1 > "$temp/answer.raw"
 "$SIM_TOP" -F "$temp/answer.raw" -m 'hello' -o "$temp/injected.raw" 2>/dev/null |
