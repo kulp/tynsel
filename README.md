@@ -12,6 +12,26 @@ The (non-working) implementation in the `avr-top` binary allows for manual check
 
 Someday, the tynsel software might be hosted within a hardware design like [soylent].
 
+## What the silicon must provide
+
+The firmware modulates audio through `DAC0` and takes its sample clock from `ADC0`, whose
+readiness interrupt is the only thing that releases the modem from sleep, so the microcontroller
+has to provide both peripherals and a single interrupt, that ADC readiness event, which drives
+both directions because the speaking side rides the same clock synchronously and needs no event
+of its own, plus enough RAM for the encoder and decoder state. The [ATTINY412] named above has
+both. A design that places a part without a DAC, such as an ATtiny202, cannot run this firmware;
+soylent's board layout currently does, and its README records that as an open item.
+
+Each direction has its own channel: the modem injects the originate pair (1070 and 1270 Hz)
+on channel 0 and demodulates the answer pair (2225 and 2025 Hz) on channel 1, which is what the
+teletype's own modem datasheet describes. The demodulator needs an 8 sample window for the
+answer pair; a narrower one invents a character at the start of a transmission. The MCU name
+is the `F_MCU` variable in the `Makefile`, so the part can be changed without touching source.
+
+The `sim-top` target compiles `src/avr-top.c` with the plain host compiler against the stand-in
+headers in `src/sim/`, and `scripts/test-sim.sh` round trips text in each direction through
+it, so the embedded path is compiled and exercised on a machine with no `avr-gcc`.
+
 ## Building
 
 In order to compute the notch filter coefficients, you will need the `signal` package installed for [GNU Octave]:
