@@ -32,12 +32,7 @@
 #include <avr/io.h>
 #include <avr/sleep.h>
 
-static SERIAL_CONFIG tt_serial EEMEM = {
-    .data_bits   = 7,
-    .parity_bits = 1,
-    .stop_bits   = 2,
-    .parity      = PARITY_SPACE,
-};
+static SERIAL_CONFIG tt_serial EEMEM = { SERIAL_CONFIG_BELL103_INIT };
 
 static SERIAL_CONFIG host_serial EEMEM __attribute__((used)) = {
     .data_bits   = 8,

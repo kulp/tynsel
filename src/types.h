@@ -51,6 +51,14 @@ typedef struct {
 
 enum { NUM_START_BITS = 1 };
 
+// Define a consistent configuration. This is an initializer list, not a
+// compound literal.
+#define SERIAL_CONFIG_BELL103_INIT \
+    .data_bits   = 7, \
+    .parity_bits = 1, \
+    .stop_bits   = 2, \
+    .parity      = PARITY_EVEN
+
 #ifndef SAMPLE_RATE
 #error "#define SAMPLE_RATE in Hz"
 #endif
