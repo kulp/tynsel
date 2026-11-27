@@ -45,8 +45,11 @@ static SERIAL_CONFIG host_serial EEMEM __attribute__((used)) = {
     .stop_bits   = 1,
 };
 
-static AUDIO_CONFIG audio EEMEM = {
-    .channel     = CHAN_ZERO,
+static const enum channel incoming_channel = CHAN_ONE;
+static const enum channel outgoing_channel = CHAN_ZERO;
+
+static AUDIO_CONFIG incoming EEMEM = {
+    .channel     = incoming_channel,
     .window_size = 6,
     .threshold   = 256,
     .hysteresis  = 10,
@@ -101,7 +104,7 @@ _Noreturn static void run(BYTE_STATE *bs, DECODE_STATE *ds)
 
             char d = 0;
             DECODE_DATA_TYPE audio_in = (DECODE_DATA_TYPE)ADC0.RES;
-            pump_decoder(&tt_serial, &audio, COEFF_PAIR(audio.channel), ds, &audio_in, &d);
+            pump_decoder(&tt_serial, &incoming, COEFF_PAIR(incoming_channel), ds, &audio_in, &d);
             serial_out = d;
         }
 
@@ -109,7 +112,7 @@ _Noreturn static void run(BYTE_STATE *bs, DECODE_STATE *ds)
             flags->encoder_ready = false;
 
             ENCODE_DATA_TYPE e = 0;
-            encode_bytes(&tt_serial, bs, true, audio.channel, serial_in, &e);
+            encode_bytes(&tt_serial, bs, true, outgoing_channel, serial_in, &e);
             DAC0.DATA = (register8_t)e;
         }
 
@@ -127,7 +130,7 @@ static void fini(BYTE_STATE *bs, DECODE_STATE **ds)
 
 int main()
 {
-    BYTE_STATE bs = { .channel = audio.channel };
+    BYTE_STATE bs = { .channel = outgoing_channel };
     DECODE_STATE *ds = NULL;
 
     init(&bs, &ds);
