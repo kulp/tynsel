@@ -26,9 +26,6 @@
 #include "sine.h"
 #include "state.h"
 
-// Work around in-progress support for atxmega3
-#define SLEEP_CTRL SLPCTRL_CTRLA
-#define SLEEP_SEN_bm SLPCTRL_SEN_bm
 
 #include <avr/eeprom.h>
 #include <avr/interrupt.h>
