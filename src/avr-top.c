@@ -29,7 +29,6 @@
 
 #include <stddef.h> // for NULL
 
-#include <avr/eeprom.h>
 #include <avr/interrupt.h>
 #include <avr/io.h>
 #include <avr/sleep.h>
@@ -58,9 +57,17 @@
 #define HOST_BUFFER_MASK (HOST_BUFFER_BYTES - 1)
 #define CARRIER_LEAD_IN_SAMPLES (CARRIER_LEAD_IN_BITS * SAMPLES_PER_BIT)
 
-static SERIAL_CONFIG tt_serial EEMEM = { SERIAL_CONFIG_BELL103_INIT };
+// The framing carried on the audio path in both directions. It is a plain
+// initialized global rather than EEMEM because on this part a direct linked
+// EEPROM variable lands at the RAM address an ordinary load will use, and the
+// fiction 0x810000 truncates to zero: the same ten cells the fused map and the
+// fuse region occupy, which the C runtime zeroes on its way to main. The
+// modem never writes its framing, so it gains nothing from the EEPROM's
+// writeability, and the C runtime's own data copy is what puts these values
+// in front of the load that reads them, on the emulator and on the part.
+static SERIAL_CONFIG tt_serial = { SERIAL_CONFIG_BELL103_INIT };
 
-static SERIAL_CONFIG host_serial EEMEM __attribute__((used)) = {
+static SERIAL_CONFIG host_serial __attribute__((used)) = {
     .data_bits   = 8,
     .parity_bits = 0,
     .stop_bits   = 1,
@@ -69,7 +76,7 @@ static SERIAL_CONFIG host_serial EEMEM __attribute__((used)) = {
 static const enum channel incoming_channel = CHAN_ONE;
 static const enum channel outgoing_channel = CHAN_ZERO;
 
-static AUDIO_CONFIG incoming EEMEM = {
+static AUDIO_CONFIG incoming = {
     .channel     = incoming_channel,
     .window_size = 8,
     .threshold   = 256,
@@ -82,7 +89,8 @@ typedef struct {
     bool sample_ready:1;
     unsigned :7;
 } INTERRUPT_FLAGS;
-static volatile INTERRUPT_FLAGS *flags = (volatile INTERRUPT_FLAGS *)&GPIOR0;
+static volatile INTERRUPT_FLAGS interrupt_flags;
+static volatile INTERRUPT_FLAGS *flags = &interrupt_flags;
 
 ISR(ADC0_RESRDY_vect)
 {
@@ -124,6 +132,13 @@ static void init(BYTE_STATE *bs, DECODE_STATE **ds)
     // which is the datasheet's first sleep mode; deep sleep would cost the
     // decoder and encoder state, both of which live in RAM.
     set_sleep_mode(SLEEP_MODE_IDLE);
+
+    // The SLEEP instruction only wakes when an interrupt handler is waiting,
+    // so the interrupt enable flag has to be set before the first park or the
+    // modem sleeps forever: the datasheet's sleep section and avr-libc's sleep
+    // header both say so, and only a build against the real headers can hear
+    // it, which is why src/sim/top.c has never needed it.
+    sei();
 
     sines_init *init_sines = CAT(init_sines,ENCODE_BITS);
 
@@ -216,10 +231,15 @@ static void fini(BYTE_STATE *bs, DECODE_STATE **ds)
     *ds = NULL;
 }
 
+// The encoder and decoder state are statics rather than main's locals: on
+// the emulator the address of a local comes from the core's stack region,
+// which the core's own push and pop bookkeeping shares with the call
+// sequence, while a static's address comes from the link and is read back
+// exactly as written. Nothing on the bench depends on these being locals.
 int main()
 {
-    BYTE_STATE bs = { .channel = outgoing_channel };
-    DECODE_STATE *ds = NULL;
+    static BYTE_STATE bs = { .channel = outgoing_channel };
+    static DECODE_STATE *ds = NULL;
 
     init(&bs, &ds);
     run(&bs, ds);
