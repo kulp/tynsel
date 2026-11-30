@@ -26,9 +26,6 @@
 #include "sine.h"
 #include "state.h"
 
-// Work around in-progress support for atxmega3
-#define SLEEP_CTRL SLPCTRL_CTRLA
-#define SLEEP_SEN_bm SLPCTRL_SEN_bm
 
 #include <avr/eeprom.h>
 #include <avr/interrupt.h>
@@ -48,8 +45,11 @@ static SERIAL_CONFIG host_serial EEMEM __attribute__((used)) = {
     .stop_bits   = 1,
 };
 
-static AUDIO_CONFIG audio EEMEM = {
-    .channel     = CHAN_ZERO,
+static const enum channel incoming_channel = CHAN_ONE;
+static const enum channel outgoing_channel = CHAN_ZERO;
+
+static AUDIO_CONFIG incoming EEMEM = {
+    .channel     = incoming_channel,
     .window_size = 6,
     .threshold   = 256,
     .hysteresis  = 10,
@@ -58,9 +58,8 @@ static AUDIO_CONFIG audio EEMEM = {
 
 // These flags will be tripped by interrupt handlers
 typedef struct {
-    bool encoder_ready:1;
-    bool decoder_ready:1;
-    unsigned :6;
+    bool sample_ready:1;
+    unsigned :7;
 } INTERRUPT_FLAGS;
 static volatile INTERRUPT_FLAGS *flags = (volatile INTERRUPT_FLAGS *)&GPIOR0;
 
@@ -70,7 +69,7 @@ volatile char serial_out = 0;
 
 ISR(ADC0_RESRDY_vect)
 {
-    flags->decoder_ready = true;
+    flags->sample_ready = true;
 }
 
 decode_init CAT(decode_state_init,DECODE_BITS);
@@ -99,22 +98,20 @@ _Noreturn static void run(BYTE_STATE *bs, DECODE_STATE *ds)
     encode_pusher *encode_bytes = CAT(encode_bytes,ENCODE_BITS);
 
     while (true) {
-        if (flags->decoder_ready) {
-            flags->decoder_ready = false;
-
-            char d = 0;
-            DECODE_DATA_TYPE audio_in = (DECODE_DATA_TYPE)ADC0.RES;
-            pump_decoder(&tt_serial, &audio, COEFF_PAIR(audio.channel), ds, &audio_in, &d);
-            serial_out = d;
+        if (! flags->sample_ready) {
+            sleep_mode();
+            continue;
         }
+        flags->sample_ready = false;
 
-        if (flags->encoder_ready) {
-            flags->encoder_ready = false;
+        char d = 0;
+        DECODE_DATA_TYPE audio_in = (DECODE_DATA_TYPE)ADC0.RES;
+        pump_decoder(&tt_serial, &incoming, COEFF_PAIR(incoming_channel), ds, &audio_in, &d);
+        serial_out = d;
 
-            ENCODE_DATA_TYPE e = 0;
-            encode_bytes(&tt_serial, bs, true, audio.channel, serial_in, &e);
-            DAC0.DATA = (register8_t)e;
-        }
+        ENCODE_DATA_TYPE e = 0;
+        encode_bytes(&tt_serial, bs, true, outgoing_channel, serial_in, &e);
+        DAC0.DATA = (register8_t)e;
 
         sleep_mode();
     }
@@ -130,7 +127,7 @@ static void fini(BYTE_STATE *bs, DECODE_STATE **ds)
 
 int main()
 {
-    BYTE_STATE bs = { .channel = audio.channel };
+    BYTE_STATE bs = { .channel = outgoing_channel };
     DECODE_STATE *ds = NULL;
 
     init(&bs, &ds);
