@@ -5,8 +5,12 @@ SAMPLE_RATE = 8000
 TARGETS += generic
 
 AVR_CC = avr-gcc
-HAVE_AVR_GCC := $(if $(shell /bin/sh -c "command -v $(AVR_CC)"),1)
-$(if $(HAVE_AVR_GCC),$(eval TARGETS += avr-top),$(warning No AVR compiler `$(AVR_CC)` was found; skipping AVR compilation))
+HAVE_AVR_GCC := $(findstring $(shell command -v $(AVR_CC) >/dev/null && $(AVR_CC) -dumpmachine),avr)
+ifneq ($(HAVE_AVR_GCC),)
+TARGETS += avr-top
+else
+$(warning No AVR compiler `$(AVR_CC)` was found; skipping AVR compilation)
+endif
 
 ifneq ($(DEBUG),)
 CFLAGS += -g -O0
@@ -127,6 +131,11 @@ avr-%.o: CFLAGS += $(AVR_CFLAGS)
 AVR_LDFLAGS += $(AVR_OPTFLAGS)
 AVR_LDFLAGS += $(ARCH_FLAGS) $(AVR_ARCH_FLAGS)
 avr-%: LDFLAGS += $(AVR_LDFLAGS)
+
+# Look for AVR-specific headers for relevant targets:
+avr-%: private CPPFLAGS += -Isrc/platform/avr
+# Fall back to non-specific headers:
+CPPFLAGS += -idirafter src/platform/default
 
 avr-%.o: %.c
 	$(COMPILE.c) -o $@ $<

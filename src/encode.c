@@ -21,6 +21,7 @@
  */
 
 #include "encode.h"
+#include "port.h"
 #include "sine.h"
 #include "state.h"
 
@@ -28,7 +29,10 @@
 #include <stdbool.h>
 #include <stdio.h>
 
-#define MINOR_PER_CYCLE ((WAVE_TABLE_SIZE * 4) * (1u << (PHASE_FRACTION_BITS)))
+// A full cycle is 65536 minors, which a 16-bit unsigned int cannot hold, so
+// the product is computed in 32 bits and only the step, which always fits, is
+// narrowed to the phase type.
+#define MINOR_PER_CYCLE (((uint32_t)WAVE_TABLE_SIZE * 4) * (1u << (PHASE_FRACTION_BITS)))
 
 typedef ENCODE_DATA_TYPE DATA_TYPE;
 
@@ -43,7 +47,8 @@ static void encode_sample(SAMPLE_STATE *s, PHASE_STEP step, DATA_TYPE *out)
 
     s->phase += step;
 
-    *out = ((ENCODE_DATA_TYPE*)s->quadrant)[lookup] ^ half;
+    ENCODE_DATA_TYPE *ptr = &((ENCODE_DATA_TYPE*)s->quadrant)[lookup];
+    *out = (ENCODE_DATA_TYPE)PORT_READ_PROG_WORD(ptr) ^ half;
 }
 
 static inline PHASE_STEP get_phase_step(uint16_t freq)
@@ -55,9 +60,9 @@ static inline uint16_t get_frequency(enum channel channel, enum bit bit)
 {
     #define INIT_2D_ARRAY(X,Y,Z) [X][Y] = Z,
 
-    static const uint16_t freqs[CHAN_max][BIT_max] = { FREQUENCY_LIST(INIT_2D_ARRAY) };
+    static const uint16_t PROGMEM freqs[CHAN_max][BIT_max] = { FREQUENCY_LIST(INIT_2D_ARRAY) };
 
-    return freqs[channel][bit];
+    return PORT_READ_PROG_WORD(&freqs[channel][bit]);
 }
 
 static bool encode_bit(BIT_STATE *s, bool newbit, enum channel channel, enum bit bit, DATA_TYPE *out)

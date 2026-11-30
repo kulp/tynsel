@@ -22,16 +22,10 @@
 
 #include "decode.h"
 #include "decode-impl.h"
+#include "port.h"
 
 #include <assert.h>
 #include <limits.h>
-
-#if defined(__AVR__)
-#include <avr/pgmspace.h>
-#else
-#include <stdio.h>
-#define PROGMEM
-#endif
 
 static bool decode(const SERIAL_CONFIG *c, struct bits_state *s, int8_t offset, DECODE_IN_DATA datum, char *out)
 {
@@ -145,11 +139,7 @@ static bool filter(const struct filter_config * PROGMEM c, struct filter_state *
     #define MOD(x,n) ((x) >= (n) ? (x) - (n) : (x))
     #define INDEX(x,n) (x)[MOD(s->ptr + (n) + 3, 3)]
     #define RAW_COEFF(Type,Index) c->coeff_##Type##Index
-#if ! defined(__AVR__) || defined(__AVR_PM_BASE_ADDRESS__)
-    #define COEFF(Type,Index) RAW_COEFF(Type,Index)
-#else
-    #define COEFF(Type,Index) (FILTER_COEFF)pgm_read_word(&RAW_COEFF(Type,Index))
-#endif
+    #define COEFF(Type,Index) (FILTER_COEFF)PORT_READ_PROG_WORD(&RAW_COEFF(Type,Index))
 
     s->out[s->ptr] = 0
         + FILTER_MULT(COEFF(b, 0), EXPAND(INDEX(s->in,  0), FILTER_STATE_DATA))
