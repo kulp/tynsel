@@ -22,11 +22,7 @@
 
 #include "sine.h"
 
-#if defined(__AVR__)
-#include <avr/pgmspace.h>
-#else
-#define PROGMEM
-#endif
+#include "port.h"
 
 static const SINE_TABLE_TYPE PROGMEM generated_sines[WAVE_TABLE_SIZE] =
     #include STR(CAT(CAT(sinetable_,WAVE_TABLE_SIZE),CAT(CAT(_,ENCODE_BITS),b.h)))
