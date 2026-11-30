@@ -28,7 +28,10 @@
 #include <stdbool.h>
 #include <stdio.h>
 
-#define MINOR_PER_CYCLE ((WAVE_TABLE_SIZE * 4) * (1u << (PHASE_FRACTION_BITS)))
+// A full cycle is 65536 minors, which a 16-bit unsigned int cannot hold, so
+// the product is computed in 32 bits and only the step, which always fits, is
+// narrowed to the phase type.
+#define MINOR_PER_CYCLE (((uint32_t)WAVE_TABLE_SIZE * 4) * (1u << (PHASE_FRACTION_BITS)))
 
 typedef ENCODE_DATA_TYPE DATA_TYPE;
 
