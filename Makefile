@@ -141,7 +141,7 @@ avr-top: avr-decode-static-$$(DECODE_BITS)bit.o
 avr-top: avr-coeff.o
 
 FLASH_SECTIONS = text data vectors
-%.hex: avr-%
+%.hex: %
 	avr-objcopy $(FLASH_SECTIONS:%=-j .%) -O ihex $< $@
 
 ifneq ($(DEBUG),)
