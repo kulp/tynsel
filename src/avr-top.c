@@ -23,6 +23,7 @@
 #include "coeff.h"
 #include "decode.h"
 #include "encode.h"
+#include "host.h"
 #include "sine.h"
 #include "state.h"
 
