@@ -103,7 +103,7 @@ int main(int argc, char* argv[])
             .stop_bits   = 2,
         },
         .byte_state = {
-            .channel = 0,
+            .channel = CHAN_ZERO,
         },
         .gain      = 0.5,
     }, *s = &_s;
