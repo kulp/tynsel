@@ -37,6 +37,17 @@
 // writes these fields from underneath it.
 volatile struct tynsel_sim_host tynsel_sim_host;
 
+// Local echo, off unless something outside the firmware asks for it: the modem
+// feeds the byte it has just demodulated into the queue its own encoder works
+// from, so the waveform it injects says the same thing as the waveform it heard.
+// That is what a transmit-only modem's own repeater mode does, and it is a
+// mode rather than a default because a modem with a host on the line has its
+// host's typed bytes to carry, and it is not that host's business whether the
+// answer comes back on the carrier too. Nothing in the firmware's own build
+// path ever sets the cell; the simulator that wants the reflection writes it
+// into RAM by the name the link published, the way it reaches the host link.
+volatile uint8_t tynsel_sim_echo;
+
 int host_read(char *byte)
 {
     if (! tynsel_sim_host.in_len)
@@ -57,4 +68,9 @@ void host_write(char byte)
         tynsel_sim_host.out_buf[tynsel_sim_host.out_len++] = byte;
     else
         tynsel_sim_host.out_overflow++;
+
+    // Echo mode
+    if (tynsel_sim_echo && tynsel_sim_host.in_len < TYNSEL_HOST_BUFFER_BYTES) {
+        tynsel_sim_host.in_buf[tynsel_sim_host.in_len++] = byte;
+    }
 }
