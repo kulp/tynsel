@@ -4,7 +4,7 @@ temp=$(mktemp -d)
 here="$(dirname "$0")"
 : "${TOP:=$here/..}"
 : "${GEN:=$TOP/build/host/gen}"
-: "${LISTEN:=$TOP/listen}"
+: "${LISTEN:=$TOP/build/host/listen}"
 ${TRAP:-trap} "rm -rf $temp" EXIT
 head -c500 /dev/urandom | LC_ALL=C tr -c '[:graph:]' ' ' > $temp/str || true
 "$GEN" -F $temp/str |

@@ -28,7 +28,7 @@ CFLAGS += $(if $(WERROR),-Werror,-Wno-error)
 CPPFLAGS += -std=c11
 
 # Look for generated files in the base directory
-coeff.o sine-precomp%.o avr-coeff.o avr-sine-precomp%.o: CPPFLAGS += -I.
+build/host/coeff.o build/host/sine-precomp%.o avr-coeff.o avr-sine-precomp%.o: CPPFLAGS += -I.
 
 ifneq ($(LTO),0)
 LTO_FLAGS += -flto
@@ -67,36 +67,36 @@ test-framing:
 	./scripts/test-framing.sh
 
 # The `generic` target builds things that need no special hardware.
-generic: gen listen sine-gen-8bit sine-gen-16bit
+generic: build/host/gen build/host/listen build/host/sine-gen-8bit build/host/sine-gen-16bit
 
-sine-gen%: AVR_CPPFLAGS =#ensure we do not get flags meant for embedded
-sine-gen%: AVR_CFLAGS =#  ensure we do not get flags meant for embedded
-sine-gen%: AVR_LDFLAGS =# ensure we do not get flags meant for embedded
-sine-gen%: CC = cc#       ensure we do not get compiler meant for embedded
-sine-gen-%: LDLIBS += -lm
-sine-gen-%: sine-gen-%.o sine-%.o
+build/host/sine-gen%: AVR_CPPFLAGS =#ensure we do not get flags meant for embedded
+build/host/sine-gen%: AVR_CFLAGS =#  ensure we do not get flags meant for embedded
+build/host/sine-gen%: AVR_LDFLAGS =# ensure we do not get flags meant for embedded
+build/host/sine-gen%: CC = cc#       ensure we do not get compiler meant for embedded
+build/host/sine-gen-%: LDLIBS += -lm
+build/host/sine-gen-%: build/host/sine-gen-%.o build/host/sine-%.o | build/host
 	$(LINK.c) -o $@ $^ $(LDLIBS)
 
-avr-encode-% encode-%: ENCODE_BITS = $(BITWIDTH)
-avr-decode-% decode-%: DECODE_BITS = $(BITWIDTH)
+avr-encode-% build/host/encode-%: ENCODE_BITS = $(BITWIDTH)
+avr-decode-% build/host/decode-%: DECODE_BITS = $(BITWIDTH)
 
-avr-sine-% sine-%: ENCODE_BITS = $(BITWIDTH)
+avr-sine-% build/host/sine-%: ENCODE_BITS = $(BITWIDTH)
 
 %-8bit.d  %-8bit.o:  BITWIDTH = 8
 %-16bit.d %-16bit.o: BITWIDTH = 16
 
-%-8bit.o:  %.c ; $(COMPILE.c) -o $@ $<
-%-16bit.o: %.c ; $(COMPILE.c) -o $@ $<
+build/host/%-8bit.o:  %.c | build/host ; $(COMPILE.c) -o $@ $<
+build/host/%-16bit.o: %.c | build/host ; $(COMPILE.c) -o $@ $<
 avr-%-8bit.o:  %.c ; $(COMPILE.c) -o $@ $<
 avr-%-16bit.o: %.c ; $(COMPILE.c) -o $@ $<
 
-avr-coeff% coeff%: CPPFLAGS += -DNOTCH_WIDTH=150
+avr-coeff% build/host/coeff%: CPPFLAGS += -DNOTCH_WIDTH=150
 
-.SECONDARY: sine-gen-8bit.o sine-gen-16bit.o
+.SECONDARY: build/host/sine-gen-8bit.o build/host/sine-gen-16bit.o
 SINETABLE_GAIN = 1.0
-sinetable_%_16b.h: sine-gen-16bit
+sinetable_%_16b.h: build/host/sine-gen-16bit
 	$(realpath $^) $$(echo $* | (IFS=_; read a b ; echo $$a)) $(SINETABLE_GAIN) > $@
-sinetable_%_8b.h: sine-gen-8bit
+sinetable_%_8b.h: build/host/sine-gen-8bit
 	$(realpath $^) $$(echo $* | (IFS=_; read a b ; echo $$a)) $(SINETABLE_GAIN) > $@
 
 # The precomputed sine table is generated, and sine-precomp.c reaches it
@@ -106,8 +106,8 @@ sinetable_%_8b.h: sine-gen-8bit
 # that has never built the table fails the compile rather than generating
 # it, which only stayed invisible because no target built for the plain
 # AVR toolchain had ever needed the table.
-sine-precomp-8bit.o: sinetable_64u_8b.h
-sine-precomp-16bit.o: sinetable_64u_16b.h
+build/host/sine-precomp-8bit.o: sinetable_64u_8b.h
+build/host/sine-precomp-16bit.o: sinetable_64u_16b.h
 avr-sine-precomp-8bit.o: sinetable_64u_8b.h
 avr-sine-precomp-16bit.o: sinetable_64u_16b.h
 
@@ -164,16 +164,16 @@ endif
 
 vpath %.c src
 
-gen: encode-16bit.o
-gen: encode-8bit.o
-gen: sine-16bit.o
-gen: sine-8bit.o
-gen: LDLIBS += -lm
-listen: decode-16bit.o
-listen: decode-8bit.o
-listen: decode-heap-16bit.o
-listen: decode-heap-8bit.o
-listen: coeff.o
+build/host/gen: build/host/encode-16bit.o
+build/host/gen: build/host/encode-8bit.o
+build/host/gen: build/host/sine-16bit.o
+build/host/gen: build/host/sine-8bit.o
+build/host/gen: LDLIBS += -lm
+build/host/listen: build/host/decode-16bit.o
+build/host/listen: build/host/decode-8bit.o
+build/host/listen: build/host/decode-heap-16bit.o
+build/host/listen: build/host/decode-heap-8bit.o
+build/host/listen: build/host/coeff.o
 
 # The frequencies come from FREQUENCY_LIST in src/types.h. avr-cpp would do the
 # same job, but a host without the AVR toolchain installed would then regenerate
@@ -204,14 +204,16 @@ coeffs_%.h: $(if $(REGEN_COEFFS),scripts/gen_notch.m)
 # Disable built-in rules for predictability with separated build directories.
 .SUFFIXES:
 
-%.o: %.c
+build/host: ; mkdir -p $@
+build/host/%.o build/host/%.d: %.c | build/host
 	$(COMPILE.c) -o $@ $<
 
 %: %.o
 	$(LINK.c) -o $@ $^ $(LDLIBS)
 
 clean:
-	rm -f *.d *.o gen listen sine-gen-*bit
+	rm -f *.d *.o
+	rm -rf build/
 
 # The `clobber` rule cleans up generated code, too.
 clobber: clean

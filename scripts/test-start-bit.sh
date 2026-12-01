@@ -4,7 +4,7 @@ temp=$(mktemp -d)
 here="$(dirname "$0")"
 : "${TOP:=$here/..}"
 : "${GEN:=$TOP/build/host/gen}"
-: "${LISTEN:=$TOP/listen}"
+: "${LISTEN:=$TOP/build/host/listen}"
 ${TRAP:-trap} "rm -rf $temp" EXIT
 
 fail ()
