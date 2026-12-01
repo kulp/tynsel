@@ -15,3 +15,7 @@ avr-top
 avr-top.bin
 site.mk
 sim-top
+sim-avr-top
+sim-avr.elf
+sim-avr.eeprom
+avr-top.bin
