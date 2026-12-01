@@ -90,6 +90,11 @@ test: test-sim
 test-sim: build/host/gen build/host/listen
 	./scripts/test-sim.sh
 
+test: test-sim-avr
+.PHONY: test-sim-avr
+test-sim-avr: build/host/gen build/host/listen build/sim/sim-avr-top build/sim/sim-avr.elf build/sim/sim-avr.eeprom
+	./scripts/test-sim-avr.sh
+
 # The simulator compiles src/avr-top.c against the stand-in headers in src/sim,
 # so the embedded sources are compiled and run on a host that has no AVR toolchain.
 # -Dmain= lets src/sim/top.c own main() and call the firmware's.

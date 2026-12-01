@@ -32,6 +32,23 @@ The `sim-top` target compiles `src/avr-top.c` with the plain host compiler again
 headers in `src/sim/`, and `scripts/test-sim.sh` round trips text in each direction through
 it, so the embedded path is compiled and exercised on a machine with no `avr-gcc`.
 
+The `sim-avr-top` target also builds `sim-avr.elf`, the same `src/avr-top.c` compiled by
+`avr-gcc` for `F_MCU`, and runs that ELF under a libsimavr core: the driver pushes each audio
+sample into the part's ADC cell, wakes the firmware through the clock's interrupt vector, and
+reads the modulation back out of the DAC cell, so the interrupt and sleep semantics of real
+silicon are part of the test rather than assumed by it. `scripts/test-sim-avr.sh` checks the
+same two directions `scripts/test-sim.sh` checks, and a third that has no twin
+there because the plain simulator's driver has nothing to ask of the firmware:
+`-e` flips a cell in the ELF's RAM that puts the modem in repeater mode, where
+every byte its demodulator frames also goes into its own encoder's queue, so
+the waveform read back out of the DAC cell is the part's re-transmission of what
+it heard rather than of what its host typed. Nothing is typed on that run, and
+the host demodulator returns the whole gate text from the reflected audio, which
+is the one place in the test path where a byte travels from the firmware's
+decoder to the firmware's encoder with no host on either side of it. Both halves
+are optional the way `avr-top` is: with no `avr-gcc` or no libsimavr the targets are skipped with a warning and the check
+prints `skip:` instead of failing.
+
 ## Building
 
 In order to compute the notch filter coefficients, you will need the `signal` package installed for [GNU Octave]:
