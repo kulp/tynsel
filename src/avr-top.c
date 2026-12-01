@@ -118,11 +118,12 @@ static void init(BYTE_STATE *bs, DECODE_STATE **ds)
     // the system clock pre-scaled by a power of two, so 2^7 ticks of 1 MHz is
     // the cadence it can hold, which is 7812.5 Hz rather than the 8 kHz the
     // encoder is told to generate at. RESRDY is the event that releases the
-    // modem from sleep, and a conversion has to be started by hand because
-    // freerun is left off.
+    // modem from sleep. The datasheet's ADC arms that event with an INTCTRL
+    // write, and the ELF's device layer has no such field to write it to, so
+    // the arming is not made here; the daemon simulator's header does carry
+    // the field, but as one of the inert bytes that stand in for silicon.
     ADC0.CTRLA = ADC_ENABLE_bm;
     ADC0.CTRLC = ADC_PRESC_0_bm | ADC_PRESC_1_bm | ADC_PRESC_2_bm;
-    ADC0.INTCTRL = ADC_RESRDY_bm;
 
     // The DAC has no clocked write mode here either: enabling it with its
     // output buffer is the whole setup, and each DATA write is one sample out.
@@ -217,9 +218,12 @@ _Noreturn static void run(BYTE_STATE *bs, DECODE_STATE *ds)
 
         DAC0.DATA = (register8_t)out;
 
-        // The ADC is not in freerun, so each measurement has to be started
-        // by hand; the pre-scaled sampling clock decides when it lands.
-        ADC0.COMMAND = ADC_STCONV_bm;
+        // Nothing starts a conversion here. The datasheet's ADC would do it
+        // with a COMMAND write of STCONV, a field the ELF's device layer does
+        // not model, and both simulators supply the measurement with the clock
+        // event themselves: src/sim/top.c stores the sample and calls the
+        // handler, src/sim-avr/sim-avr-top.c writes the ADC cell and raises
+        // the vector.
     }
 }
 
