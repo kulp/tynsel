@@ -7,7 +7,7 @@ TARGETS += generic
 AVR_CC = avr-gcc
 HAVE_AVR_GCC := $(findstring $(shell command -v $(AVR_CC) >/dev/null && $(AVR_CC) -dumpmachine),avr)
 ifneq ($(HAVE_AVR_GCC),)
-TARGETS += avr-top
+TARGETS += build/hw/avr-top
 else
 $(warning No AVR compiler `$(AVR_CC)` was found; skipping AVR compilation)
 endif
@@ -28,7 +28,7 @@ CFLAGS += $(if $(WERROR),-Werror,-Wno-error)
 CPPFLAGS += -std=c11
 
 # Look for generated files in the base directory
-build/host/coeff.o build/host/sine-precomp%.o avr-coeff.o avr-sine-precomp%.o: CPPFLAGS += -I.
+build/host/coeff.o build/host/sine-precomp%.o build/hw/avr-coeff.o build/hw/avr-sine-precomp%.o: CPPFLAGS += -I.
 
 ifneq ($(LTO),0)
 LTO_FLAGS += -flto
@@ -77,20 +77,20 @@ build/host/sine-gen-%: LDLIBS += -lm
 build/host/sine-gen-%: build/host/sine-gen-%.o build/host/sine-%.o | build/host
 	$(LINK.c) -o $@ $^ $(LDLIBS)
 
-avr-encode-% build/host/encode-%: ENCODE_BITS = $(BITWIDTH)
-avr-decode-% build/host/decode-%: DECODE_BITS = $(BITWIDTH)
+build/hw/avr-encode-% build/host/encode-%: ENCODE_BITS = $(BITWIDTH)
+build/hw/avr-decode-% build/host/decode-%: DECODE_BITS = $(BITWIDTH)
 
-avr-sine-% build/host/sine-%: ENCODE_BITS = $(BITWIDTH)
+build/hw/avr-sine-% build/host/sine-%: ENCODE_BITS = $(BITWIDTH)
 
 %-8bit.d  %-8bit.o:  BITWIDTH = 8
 %-16bit.d %-16bit.o: BITWIDTH = 16
 
-build/host/%-8bit.o:  %.c | build/host ; $(COMPILE.c) -o $@ $<
-build/host/%-16bit.o: %.c | build/host ; $(COMPILE.c) -o $@ $<
-avr-%-8bit.o:  %.c ; $(COMPILE.c) -o $@ $<
-avr-%-16bit.o: %.c ; $(COMPILE.c) -o $@ $<
+build/host/%-8bit.o:    %.c | build/host ; $(COMPILE.c) -o $@ $<
+build/host/%-16bit.o:   %.c | build/host ; $(COMPILE.c) -o $@ $<
+build/hw/avr-%-8bit.o:  %.c | build/hw   ; $(COMPILE.c) -o $@ $<
+build/hw/avr-%-16bit.o: %.c | build/hw   ; $(COMPILE.c) -o $@ $<
 
-avr-coeff% build/host/coeff%: CPPFLAGS += -DNOTCH_WIDTH=150
+build/hw/avr-coeff% build/host/coeff%: CPPFLAGS += -DNOTCH_WIDTH=150
 
 .SECONDARY: build/host/sine-gen-8bit.o build/host/sine-gen-16bit.o
 SINETABLE_GAIN = 1.0
@@ -108,13 +108,13 @@ sinetable_%_8b.h: build/host/sine-gen-8bit
 # AVR toolchain had ever needed the table.
 build/host/sine-precomp-8bit.o: sinetable_64u_8b.h
 build/host/sine-precomp-16bit.o: sinetable_64u_16b.h
-avr-sine-precomp-8bit.o: sinetable_64u_8b.h
-avr-sine-precomp-16bit.o: sinetable_64u_16b.h
+build/hw/avr-sine-precomp-8bit.o: sinetable_64u_8b.h
+build/hw/avr-sine-precomp-16bit.o: sinetable_64u_16b.h
 
 -include avr-site.mk
 
-avr-%: CC = $(AVR_CC)
-avr-%: LD = $(AVR_CC)
+build/hw/avr-%: CC = $(AVR_CC)
+build/hw/avr-%: LD = $(AVR_CC)
 
 AVR_OPTFLAGS ?= -Os $(LTO_FLAGS)
 
@@ -126,33 +126,30 @@ F_MCU ?= attiny412
 AVR_ARCH_FLAGS ?= -mmcu=$(F_MCU)
 
 AVR_CPPFLAGS += $(ARCH_FLAGS) $(AVR_ARCH_FLAGS)
-avr-%: CPPFLAGS += $(AVR_CPPFLAGS)
+build/hw/avr-%: CPPFLAGS += $(AVR_CPPFLAGS)
 
 AVR_CFLAGS += $(AVR_OPTFLAGS)
 AVR_CFLAGS += -fshort-enums
 AVR_CFLAGS += -Wpadded
-avr-%.o: CFLAGS += $(AVR_CFLAGS)
+build/hw/avr-%.o: CFLAGS += $(AVR_CFLAGS)
 
 AVR_LDFLAGS += $(AVR_OPTFLAGS)
 AVR_LDFLAGS += $(ARCH_FLAGS) $(AVR_ARCH_FLAGS)
-avr-%: LDFLAGS += $(AVR_LDFLAGS)
+build/hw/avr-%: LDFLAGS += $(AVR_LDFLAGS)
 
 # Look for AVR-specific headers for relevant targets:
-avr-%: private CPPFLAGS += -Isrc/platform/avr
+build/hw/avr-%: private CPPFLAGS += -Isrc/platform/avr
 # Fall back to non-specific headers:
 CPPFLAGS += -idirafter src/platform/default
 
-avr-%.o: %.c
-	$(COMPILE.c) -o $@ $<
-
 .SECONDEXPANSION:
-avr-top: ENCODE_BITS = 8
-avr-top: DECODE_BITS = 16
-avr-top: avr-sine-precomp-$$(ENCODE_BITS)bit.o
-avr-top: avr-encode-$$(ENCODE_BITS)bit.o
-avr-top: avr-decode-$$(DECODE_BITS)bit.o
-avr-top: avr-decode-static-$$(DECODE_BITS)bit.o
-avr-top: avr-coeff.o
+build/hw/avr-top: ENCODE_BITS = 8
+build/hw/avr-top: DECODE_BITS = 16
+build/hw/avr-top: build/hw/avr-sine-precomp-$$(ENCODE_BITS)bit.o
+build/hw/avr-top: build/hw/avr-encode-$$(ENCODE_BITS)bit.o
+build/hw/avr-top: build/hw/avr-decode-$$(DECODE_BITS)bit.o
+build/hw/avr-top: build/hw/avr-decode-static-$$(DECODE_BITS)bit.o
+build/hw/avr-top: build/hw/avr-coeff.o
 
 FLASH_SECTIONS = text data vectors
 %.hex: %
@@ -208,11 +205,15 @@ build/host: ; mkdir -p $@
 build/host/%.o build/host/%.d: %.c | build/host
 	$(COMPILE.c) -o $@ $<
 
+build/hw: ; mkdir -p $@
+
+build/hw/avr-%.o build/hw/avr-%.d: %.c | build/hw
+	$(COMPILE.c) -o $@ $<
+
 %: %.o
 	$(LINK.c) -o $@ $^ $(LDLIBS)
 
 clean:
-	rm -f *.d *.o
 	rm -rf build/
 
 # The `clobber` rule cleans up generated code, too.
