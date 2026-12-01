@@ -33,6 +33,22 @@
 #include <avr/io.h>
 #include <avr/sleep.h>
 
+// The clock arithmetic. The oscillator this part provides is 20 MHz (the clock
+// controller selects it with CLKCTRL_CLKSEL_OSC20M_gc), and the prescaler divides
+// the system clock by 2 * 10, which puts it at 1 MHz. Neither peripheral can be
+// fed the sample rate directly: the ADC samples on a pre-scaled copy of this
+// clock, and the DAC writes whatever the loop hands it.
+#define OSCILLATOR_HZ (20000000UL)
+#define CLOCK_PRESCALE_DIVISOR (20UL)
+#define CLOCK_MASTER_HZ (OSCILLATOR_HZ / CLOCK_PRESCALE_DIVISOR)
+
+#if CLOCK_MASTER_HZ < 50000 || CLOCK_MASTER_HZ > 1500000
+#error "the system clock must stay inside the ADC's 50 kHz to 1.5 MHz window"
+#endif
+#if CLOCK_MASTER_HZ % SAMPLE_RATE
+#error "the system clock must divide into SAMPLE_RATE exactly"
+#endif
+
 static SERIAL_CONFIG tt_serial EEMEM = { SERIAL_CONFIG_BELL103_INIT };
 
 static SERIAL_CONFIG host_serial EEMEM __attribute__((used)) = {
