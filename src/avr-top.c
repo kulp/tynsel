@@ -29,6 +29,7 @@
 
 #include <stddef.h> // for NULL
 
+#include <avr/eeprom.h>
 #include <avr/interrupt.h>
 #include <avr/io.h>
 #include <avr/sleep.h>
@@ -57,17 +58,30 @@
 #define HOST_BUFFER_MASK (HOST_BUFFER_BYTES - 1)
 #define CARRIER_LEAD_IN_SAMPLES (CARRIER_LEAD_IN_BITS * SAMPLES_PER_BIT)
 
-// The framing carried on the audio path in both directions. It is a plain
-// initialized global rather than EEMEM because on this part a direct linked
-// EEPROM variable lands at the RAM address an ordinary load will use, and the
-// fiction 0x810000 truncates to zero: the same ten cells the fused map and the
-// fuse region occupy, which the C runtime zeroes on its way to main. The
-// modem never writes its framing, so it gains nothing from the EEPROM's
-// writeability, and the C runtime's own data copy is what puts these values
-// in front of the load that reads them, on the emulator and on the part.
-static SERIAL_CONFIG tt_serial = { SERIAL_CONFIG_BELL103_INIT };
+// The framing carried on the audio path in both directions, and the tuning
+// the receiver filters that path with: both are configuration, and the teletype's
+// own modem datasheet keeps configuration off the board, in EEPROM, so both are
+// declared EEMEM here. On this part the EEPROM is not in the address space an
+// ordinary load uses: the linker puts the .eeprom section at the fiction
+// 0x810000, whose near pointer is zero, and zero would reach the cells the
+// fused map and the fuse region occupy, which the C runtime clears on its way
+// to main. avr-libc's accessor is the thing that knows the difference. For this
+// MCU its block read subtracts 0xEC00 from the pointer, measured out of the
+// linked ELF, which is the datasheet's rule that the EEPROM is mapped into data
+// space at 0x1400, and a load at that cell is the only one that finds the bytes
+// the linker wrote. So what the modem uses is a RAM copy filled by that accessor
+// once at startup, which also keeps the EEPROM's interface out of the decoder's
+// per-sample reads. The modem never writes its framing, so it gains nothing from
+// the EEPROM's writeability.
+static SERIAL_CONFIG tt_serial;
 
-static SERIAL_CONFIG host_serial __attribute__((used)) = {
+static const SERIAL_CONFIG tt_serial_eemem EEMEM = { SERIAL_CONFIG_BELL103_INIT };
+
+// The framing the host side of the wire carries, kept where the datasheet says
+// configuration lives. Nothing in the firmware reads it: the host link's own
+// buffer is what the queue works from, and this is the record of what the far
+// end types, which is why it survives the link at all.
+static const SERIAL_CONFIG host_serial_eemem EEMEM __attribute__((used)) = {
     .data_bits   = 8,
     .parity_bits = 0,
     .stop_bits   = 1,
@@ -76,13 +90,26 @@ static SERIAL_CONFIG host_serial __attribute__((used)) = {
 static const enum channel incoming_channel = CHAN_ONE;
 static const enum channel outgoing_channel = CHAN_ZERO;
 
-static AUDIO_CONFIG incoming = {
+static AUDIO_CONFIG incoming;
+
+static const AUDIO_CONFIG incoming_eemem EEMEM = {
     .channel     = incoming_channel,
     .window_size = 8,
     .threshold   = 256,
     .hysteresis  = 10,
     .offset      = 12,
 };
+
+// The configuration the decoder works from, read out of EEPROM into RAM before
+// the first sample. On this part an EEMEM address is only reachable through
+// avr-libc's accessor, whose mapping puts the bytes in a cell an ordinary load
+// of the EEMEM pointer would not reach (see the framing above), and the decoder
+// reads these fields once per sample, which is no place for an EEPROM read.
+static void load_configuration(void)
+{
+    eeprom_read_block(&tt_serial, &tt_serial_eemem, sizeof tt_serial);
+    eeprom_read_block(&incoming, &incoming_eemem, sizeof incoming);
+}
 
 // These flags will be tripped by interrupt handlers
 typedef struct {
@@ -107,6 +134,10 @@ sines_init CAT(init_sines,ENCODE_BITS);
 
 static void init(BYTE_STATE *bs, DECODE_STATE **ds)
 {
+    // The framing and the tuning have to be in RAM before the first pump reads
+    // them, and the peripherals below are what starts the samples arriving.
+    load_configuration();
+
     // The clock controller is what paces the loop on this part: the 412's
     // oscillator runs at 20 MHz and the prescaler divides the system clock by
     // 2 * 10, which is the 1 MHz CLOCK_MASTER_HZ the sample loop counts on.
