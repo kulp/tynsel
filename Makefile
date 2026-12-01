@@ -217,4 +217,4 @@ clean:
 
 # The `clobber` rule cleans up generated code, too.
 clobber: clean
-	rm coeffs_*.h sinetable_*.h
+	rm -f coeffs_*.h sinetable_*.h
