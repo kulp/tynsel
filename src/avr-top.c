@@ -99,14 +99,14 @@ _Noreturn static void run(BYTE_STATE *bs, DECODE_STATE *ds)
         }
         flags->sample_ready = false;
 
-        char d = 0;
+        char received = 0;
         DECODE_DATA_TYPE audio_in = (DECODE_DATA_TYPE)ADC0.RES;
-        pump_decoder(&tt_serial, &incoming, COEFF_PAIR(incoming_channel), ds, &audio_in, &d);
-        serial_out = d;
+        pump_decoder(&tt_serial, &incoming, COEFF_PAIR(incoming_channel), ds, &audio_in, &received);
+        serial_out = received;
 
-        ENCODE_DATA_TYPE e = 0;
-        encode_bytes(&tt_serial, bs, true, outgoing_channel, serial_in, &e);
-        DAC0.DATA = (register8_t)e;
+        ENCODE_DATA_TYPE out = 0;
+        encode_bytes(&tt_serial, bs, true, outgoing_channel, serial_in, &out);
+        DAC0.DATA = (register8_t)out;
 
         sleep_mode();
     }
