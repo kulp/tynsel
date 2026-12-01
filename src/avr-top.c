@@ -34,21 +34,34 @@
 #include <avr/io.h>
 #include <avr/sleep.h>
 
-// The clock arithmetic. The oscillator this part provides is 20 MHz (the clock
-// controller selects it with CLKCTRL_CLKSEL_OSC20M_gc), and the prescaler divides
-// the system clock by 2 * 10, which puts it at 1 MHz. Neither peripheral can be
-// fed the sample rate directly: the ADC samples on a pre-scaled copy of this
-// clock, and the DAC writes whatever the loop hands it.
-#define OSCILLATOR_HZ (20000000UL)
-#define CLOCK_PRESCALE_DIVISOR (20UL)
+// The clock arithmetic. FREQSEL is left at zero, which is the 16 MHz oscillator
+// (the datasheet's Frequency Select bits in FUSE.OSCCFG), and the main clock
+// prescaler divides by 2 * (1 + 1) * 4 = 16, which puts the peripheral clock at
+// 1 MHz. Both peripherals are then tick-counted down to the sample rate, because
+// neither can be fed the sample rate directly: the datasheet requires the ADC an
+// input clock between 50 kHz and 1.5 MHz for maximum resolution, and the DAC
+// cannot generate a waveform above half the peripheral clock, which is 500 kHz
+// here and therefore comfortably above the 2225 Hz tone it has to carry.
+#define OSCILLATOR_HZ (16000000UL)
+#define CLOCK_PRESCALE_DIVISOR (16UL)
 #define CLOCK_MASTER_HZ (OSCILLATOR_HZ / CLOCK_PRESCALE_DIVISOR)
 
 #if CLOCK_MASTER_HZ < 50000 || CLOCK_MASTER_HZ > 1500000
-#error "the system clock must stay inside the ADC's 50 kHz to 1.5 MHz window"
+#error "the peripheral clock must stay inside the ADC's 50 kHz to 1.5 MHz window"
 #endif
 #if CLOCK_MASTER_HZ % SAMPLE_RATE
-#error "the system clock must divide into SAMPLE_RATE exactly"
+#error "the peripheral clock must divide into SAMPLE_RATE exactly"
 #endif
+
+#define CLOCK_TICKS (CLOCK_MASTER_HZ / SAMPLE_RATE)
+// The prescaler field holds (divisor / 2 / 4^S) - 1.
+#define CLOCK_PRESCALER ((CLOCK_PRESCALE_DIVISOR / 2 / 4) - 1)
+
+// Carrier to inject before the modem offers its first byte, in bit-times: one
+// bit-time measured as the shortest lead-in the far end can demodulate the first
+// start bit from, and eight chosen for margin over that measurement.
+#define CARRIER_LEAD_IN_BITS 8
+#define CARRIER_LEAD_IN_SAMPLES (CARRIER_LEAD_IN_BITS * SAMPLES_PER_BIT)
 
 static SERIAL_CONFIG tt_serial EEMEM = { SERIAL_CONFIG_BELL103_INIT };
 
@@ -108,6 +121,8 @@ _Noreturn static void run(BYTE_STATE *bs, DECODE_STATE *ds)
     encode_pusher *encode_bytes = CAT(encode_bytes,ENCODE_BITS);
     encode_pusher *encode_carrier = CAT(encode_carrier,ENCODE_BITS);
 
+    uint16_t lead_in = CARRIER_LEAD_IN_SAMPLES;
+
     bool sending = false;
     char byte = 0;
 
@@ -130,11 +145,13 @@ _Noreturn static void run(BYTE_STATE *bs, DECODE_STATE *ds)
         if (framed)
             host_write(received);
 
-        if (! sending)
+        if (lead_in)
+            lead_in--;
+        else if (! sending)
             sending = host_read(&byte) != 0;
 
         ENCODE_DATA_TYPE out = 0;
-        if (sending && encode_bytes(&tt_serial, bs, true, outgoing_channel, byte, &out))
+        if (lead_in == 0 && sending && encode_bytes(&tt_serial, bs, true, outgoing_channel, byte, &out))
             sending = false;
         else
             encode_carrier(&tt_serial, bs, true, outgoing_channel, 0, &out);

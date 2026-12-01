@@ -73,6 +73,11 @@ test-framing: build/host/gen build/host/listen
 generic: build/host/gen build/host/listen build/host/sine-gen-8bit build/host/sine-gen-16bit
 generic: build/host/sim-top
 
+test: test-sim
+.PHONY: test-sim
+test-sim: build/host/gen build/host/listen
+	./scripts/test-sim.sh
+
 # The simulator compiles src/avr-top.c against the stand-in headers in src/sim,
 # so the embedded sources are compiled and run on a host that has no AVR toolchain.
 # -Dmain= lets src/sim/top.c own main() and call the firmware's.
