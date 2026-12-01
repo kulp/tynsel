@@ -4,10 +4,13 @@ SAMPLE_RATE = 8000
 
 TARGETS += generic
 
+AVR_FLASH_MAX_SIZE ?= 4096
+
 AVR_CC = avr-gcc
 HAVE_AVR_GCC := $(findstring $(shell command -v $(AVR_CC) >/dev/null && $(AVR_CC) -dumpmachine),avr)
 ifneq ($(HAVE_AVR_GCC),)
 TARGETS += build/hw/avr-top
+TARGETS += check-flash-size
 else
 $(warning No AVR compiler `$(AVR_CC)` was found; skipping AVR compilation)
 endif
@@ -154,6 +157,35 @@ build/hw/avr-top: build/hw/coeff.o
 FLASH_SECTIONS = text data vectors
 %.hex: %
 	avr-objcopy $(FLASH_SECTIONS:%=-j .%) -O ihex $< $@
+
+# The same sections of the same ELF in the flat form the flash loader wants.
+# `avr-objcopy -O binary` lays the included sections down from the lowest address
+# to the highest, and this part's ELF keeps its code at 0 with the initialized
+# data's load image right behind it, so the image is 2324 bytes rather than the
+# 32 K a RAM run address would have padded it out to.
+%.bin: %
+	avr-objcopy $(FLASH_SECTIONS:%=-j .%) -O binary $< $@
+
+# The trigger the image's size is measured against, and the reason the image is
+# part of `all': `check-flash-size` depends on it, so the ordinary build both
+# writes the flat image and measures it. The check is its own phony target rather
+# than a second command in the image's recipe because a recipe only runs when
+# its target is out of date, which would let a build that merely tightened the
+# budget pass an image it had already accepted.
+#
+# Nothing in this toolchain's link bounds the flash region for the part `F_MCU`
+# names: an ELF whose `.text` is 20000 bytes links without complaint, so an
+# image that has outgrown the chip is silent unless something measures it. The
+# default is the 4096 bytes of flash the image is budgeted against here, against
+# which the current firmware measures 2324 bytes.
+.PHONY: check-flash-size
+check-flash-size: build/hw/avr-top.bin
+	@image_bytes=$$(wc -c < $<); \
+	if [ "$$image_bytes" -gt "$(AVR_FLASH_MAX_SIZE)" ]; then \
+		printf 'avr-top.bin: %s bytes of flash image, over the %s byte trigger\n' \
+			"$$image_bytes" "$(AVR_FLASH_MAX_SIZE)" >&2; \
+		exit 1; \
+	fi
 
 ifneq ($(DEBUG),)
 gen listen: CFLAGS += -O3

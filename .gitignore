@@ -12,4 +12,5 @@ sinetable_*u_*b.h
 sine-gen-16bit
 sine-gen-8bit
 avr-top
+avr-top.bin
 site.mk
