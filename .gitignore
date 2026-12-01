@@ -14,3 +14,4 @@ sine-gen-8bit
 avr-top
 avr-top.bin
 site.mk
+sim-top

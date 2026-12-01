@@ -27,6 +27,7 @@
 #include "sine.h"
 #include "state.h"
 
+#include <stddef.h> // for NULL
 
 #include <avr/eeprom.h>
 #include <avr/interrupt.h>
