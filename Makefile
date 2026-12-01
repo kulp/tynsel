@@ -61,6 +61,11 @@ test: test-coeffs
 test-coeffs:
 	./scripts/test-coeffs.sh
 
+test: test-framing
+.PHONY: test-framing
+test-framing:
+	./scripts/test-framing.sh
+
 # The `generic` target builds things that need no special hardware.
 generic: gen listen sine-gen-8bit sine-gen-16bit
 

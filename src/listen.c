@@ -108,11 +108,7 @@ int main(int argc, char *argv[])
     // Do not buffer output at all
     setvbuf(output_stream, NULL, _IONBF, 0);
 
-    const SERIAL_CONFIG config = {
-        .data_bits   = 7,
-        .parity_bits = 1,
-        .stop_bits   = 2,
-    };
+    const SERIAL_CONFIG config = { SERIAL_CONFIG_BELL103_INIT };
 
     while (true) {
         int in = 0;

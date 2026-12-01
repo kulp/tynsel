@@ -58,6 +58,15 @@ static FILE *open_file(const char *filename, const char *mode, FILE *dflt)
     return fopen(filename, mode);
 }
 
+// Bell 103 carries seven data bits, so a byte with the high bit set has no
+// representation. make_word() would quietly mask it off, turning 0xC3 into
+// 0x43 on the wire and 0x43 at the far end, so the byte is dropped and counted
+// instead of being sent as something the sender never wrote.
+static bool representable(const SERIAL_CONFIG *c, char byte)
+{
+    return (uint8_t)byte < (1u << c->data_bits);
+}
+
 static int parse_opts(struct gen_state *s, int argc, char *argv[], uint8_t *bits, FILE **input_stream, FILE **output_stream)
 {
     int ch;
@@ -97,11 +106,7 @@ encode_pusher encode_bytes16, encode_carrier16;
 int main(int argc, char* argv[])
 {
     struct gen_state _s = {
-        .serial = {
-            .data_bits   = 8,
-            .parity_bits = 0,
-            .stop_bits   = 2,
-        },
+        .serial = { SERIAL_CONFIG_BELL103_INIT },
         .byte_state = {
             .channel = CHAN_ZERO,
         },
@@ -149,6 +154,8 @@ int main(int argc, char* argv[])
 
     init_sines(&s->byte_state.bit_state.sample_state.quadrant, s->gain);
 
+    size_t dropped = 0;
+
     if (s->realtime) {
         int input_fd = fileno(input_stream);
         struct timeval tv = { .tv_usec = 1.0 / SAMPLE_RATE * 1000000 };
@@ -188,12 +195,19 @@ int main(int argc, char* argv[])
             // accepted by encode_bytes will be dropped (because they will be
             // replaced with a new byte by the next time encode_bytes is
             // called). This is a reasonable behavior for "realtime" mode.
-            (void)encode_bytes(&s->serial, &s->byte_state, result > 0, s->byte_state.channel, ch, &out);
+            bool emit_sample = true;
+            if (result > 0 && ! representable(&s->serial, ch)) {
+                dropped++;
+                emit_sample = false;
+            } else {
+                (void)encode_bytes(&s->serial, &s->byte_state, result > 0, s->byte_state.channel, ch, &out);
+            }
 
             if (result < 0)
                 break;
 
-            fwrite(&out, bits / CHAR_BIT, 1, output_stream);
+            if (emit_sample)
+                fwrite(&out, bits / CHAR_BIT, 1, output_stream);
         }
     } else {
         for (size_t i = 0; i < SAMPLES_PER_BIT; /* incremented inside loop */) {
@@ -205,11 +219,18 @@ int main(int argc, char* argv[])
 
         char ch = 0;
         rc = fread(&ch, 1, 1, input_stream);
-        while (! feof(input_stream)) {
+        while (rc == 1) {
             DATA_TYPE out = 0;
-            if (encode_bytes(&s->serial, &s->byte_state, true, s->byte_state.channel, ch, &out))
+
+            if (representable(&s->serial, ch)) {
+                if (encode_bytes(&s->serial, &s->byte_state, true, s->byte_state.channel, ch, &out))
+                    rc = fread(&ch, 1, 1, input_stream);
+                fwrite(&out, bits / CHAR_BIT, 1, output_stream);
+            } else {
+                // A byte with no representation contributes no sample at all.
+                dropped++;
                 rc = fread(&ch, 1, 1, input_stream);
-            fwrite(&out, bits / CHAR_BIT, 1, output_stream);
+            }
         }
 
         for (size_t i = 0; i < SAMPLES_PER_BIT; /* incremented inside loop */) {
@@ -226,6 +247,10 @@ int main(int argc, char* argv[])
         while (! encode_carrier(&s->serial, &s->byte_state, true, s->byte_state.channel, 0, &out))
             fwrite(&out, bits / CHAR_BIT, 1, output_stream);
     }
+
+    if (dropped)
+        fprintf(stderr, "Dropped %zu byte(s) with no representation in %u data bits\n",
+                dropped, (unsigned) s->serial.data_bits);
 
     return 0;
 }
