@@ -34,28 +34,21 @@
 #include <avr/io.h>
 #include <avr/sleep.h>
 
-// The clock arithmetic. FREQSEL is left at zero, which is the 16 MHz oscillator
-// (the datasheet's Frequency Select bits in FUSE.OSCCFG), and the main clock
-// prescaler divides by 2 * (1 + 1) * 4 = 16, which puts the peripheral clock at
-// 1 MHz. Both peripherals are then tick-counted down to the sample rate, because
-// neither can be fed the sample rate directly: the datasheet requires the ADC an
-// input clock between 50 kHz and 1.5 MHz for maximum resolution, and the DAC
-// cannot generate a waveform above half the peripheral clock, which is 500 kHz
-// here and therefore comfortably above the 2225 Hz tone it has to carry.
-#define OSCILLATOR_HZ (16000000UL)
-#define CLOCK_PRESCALE_DIVISOR (16UL)
+// The clock arithmetic. The oscillator this part provides is 20 MHz (the clock
+// controller selects it with CLKCTRL_CLKSEL_OSC20M_gc), and the prescaler divides
+// the system clock by 2 * 10, which puts it at 1 MHz. Neither peripheral can be
+// fed the sample rate directly: the ADC samples on a pre-scaled copy of this
+// clock, and the DAC writes whatever the loop hands it.
+#define OSCILLATOR_HZ (20000000UL)
+#define CLOCK_PRESCALE_DIVISOR (20UL)
 #define CLOCK_MASTER_HZ (OSCILLATOR_HZ / CLOCK_PRESCALE_DIVISOR)
 
 #if CLOCK_MASTER_HZ < 50000 || CLOCK_MASTER_HZ > 1500000
-#error "the peripheral clock must stay inside the ADC's 50 kHz to 1.5 MHz window"
+#error "the system clock must stay inside the ADC's 50 kHz to 1.5 MHz window"
 #endif
 #if CLOCK_MASTER_HZ % SAMPLE_RATE
-#error "the peripheral clock must divide into SAMPLE_RATE exactly"
+#error "the system clock must divide into SAMPLE_RATE exactly"
 #endif
-
-#define CLOCK_TICKS (CLOCK_MASTER_HZ / SAMPLE_RATE)
-// The prescaler field holds (divisor / 2 / 4^S) - 1.
-#define CLOCK_PRESCALER ((CLOCK_PRESCALE_DIVISOR / 2 / 4) - 1)
 
 // Carrier to inject before the modem offers its first byte, in bit-times: one
 // bit-time measured as the shortest lead-in the far end can demodulate the first
@@ -104,8 +97,31 @@ sines_init CAT(init_sines,ENCODE_BITS);
 
 static void init(BYTE_STATE *bs, DECODE_STATE **ds)
 {
-    DAC0.DATA = 0x7f; // half-scale output
-    DAC0.CTRLA |= DAC_ENABLE_bm | DAC_OUTEN_bm;
+    // The clock controller is what paces the loop on this part: the 412's
+    // oscillator runs at 20 MHz and the prescaler divides the system clock by
+    // 2 * 10, which is the 1 MHz CLOCK_MASTER_HZ the sample loop counts on.
+    // Neither peripheral can be fed the sample rate directly.
+    CLKCTRL.MCLKCTRLA = CLKCTRL_CLKSEL_OSC20M_gc;
+    CLKCTRL.MCLKCTRLB = CLKCTRL_PEN_bm | CLKCTRL_PDIV_10X_gc;
+
+    // The ADC has no tick-count fields on this part: its sampling clock is
+    // the system clock pre-scaled by a power of two, so 2^7 ticks of 1 MHz is
+    // the cadence it can hold, which is 7812.5 Hz rather than the 8 kHz the
+    // encoder is told to generate at. RESRDY is the event that releases the
+    // modem from sleep, and a conversion has to be started by hand because
+    // freerun is left off.
+    ADC0.CTRLA = ADC_ENABLE_bm;
+    ADC0.CTRLC = ADC_PRESC_0_bm | ADC_PRESC_1_bm | ADC_PRESC_2_bm;
+    ADC0.INTCTRL = ADC_RESRDY_bm;
+
+    // The DAC has no clocked write mode here either: enabling it with its
+    // output buffer is the whole setup, and each DATA write is one sample out.
+    DAC0.CTRLA = DAC_ENABLE_bm | DAC_OUTEN_bm;
+
+    // Idle sleep parks the CPU between samples and leaves the peripherals running,
+    // which is the datasheet's first sleep mode; deep sleep would cost the
+    // decoder and encoder state, both of which live in RAM.
+    set_sleep_mode(SLEEP_MODE_IDLE);
 
     sines_init *init_sines = CAT(init_sines,ENCODE_BITS);
 
@@ -157,6 +173,10 @@ _Noreturn static void run(BYTE_STATE *bs, DECODE_STATE *ds)
             encode_carrier(&tt_serial, bs, true, outgoing_channel, 0, &out);
 
         DAC0.DATA = (register8_t)out;
+
+        // The ADC is not in freerun, so each measurement has to be started
+        // by hand; the pre-scaled sampling clock decides when it lands.
+        ADC0.COMMAND = ADC_STCONV_bm;
     }
 }
 

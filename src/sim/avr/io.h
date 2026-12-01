@@ -39,43 +39,36 @@ typedef uint16_t register16_t;
 // not model the hardware behind them, so they are all zero: a firmware bug that
 // depends on one of them actually setting a bit will not be caught here.
 #define ADC_ENABLE_bm 0
-#define ADC_SYNCINT_bm 0
-#define ADC_RESYNC_bm 0
-#define ADC_CLKS_1x_bm 0
-#define ADC_UCLK_bm 0
-#define ADC_CSYNC_bm 0
+#define ADC_PRESC_0_bm 0
+#define ADC_PRESC_1_bm 0
+#define ADC_PRESC_2_bm 0
+#define ADC_RESRDY_bm 0
+#define ADC_STCONV_bm 0
 
 #define DAC_ENABLE_bm 0
 #define DAC_OUTEN_bm 0
-#define DAC_WSYNC_bm 0
-#define DAC_WUCLK_bm 0
 
-#define TIM_PSCEN_bm 0
-#define TIM_PPVAL_bm 0
-#define TIM_PSCSCALE(x) (0)
-
-// Configuration change protection (CCP) is a timed write sequence on the target
-// and a no-op here.
-#define CLK_WriteProtection_Disable() ((void) 0)
-#define CLK_WriteProtection_Restore() ((void) 0)
+#define CLKCTRL_CLKSEL_OSC20M_gc 0
+#define CLKCTRL_PEN_bm 0
+#define CLKCTRL_PDIV_10X_gc 0
 
 struct sim_adc {
     register16_t RES;   // the last measurement; 10 bits on the target
-    register8_t CTRLA, CTRLB, CTRLC, CTRLD, TCMR, TCCR;
+    register8_t CTRLA, CTRLB, CTRLC, CTRLD, CTRLE, COMMAND, INTCTRL;
 };
 
 struct sim_dac {
     register8_t DATA;   // the waveform sample written out
-    register8_t CTRLA, CTRLB, CTRLC, CTRLD, TCMR, TCCR;
+    register8_t CTRLA;
 };
 
-struct sim_clk {
-    register8_t CTRLA, CTRLB;
+struct sim_clkctrl {
+    register8_t MCLKCTRLA, MCLKCTRLB, MCLKLOCK, MCLKSTATUS;
 };
 
 extern struct sim_adc ADC0;
 extern struct sim_dac DAC0;
-extern struct sim_clk CLK;
+extern struct sim_clkctrl CLKCTRL;
 extern register8_t GPIOR0, GPIOR1, GPIOR2;
 
 #endif

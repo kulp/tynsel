@@ -47,7 +47,7 @@ int firmware_main(void);
 
 struct sim_adc ADC0;
 struct sim_dac DAC0;
-struct sim_clk CLK;
+struct sim_clkctrl CLKCTRL;
 register8_t GPIOR0, GPIOR1, GPIOR2;
 
 static FILE *audio_in;
