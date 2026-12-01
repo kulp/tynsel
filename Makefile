@@ -48,22 +48,22 @@ test: all
 
 test: test-gen-decode
 .PHONY: test-gen-decode
-test-gen-decode:
+test-gen-decode: build/host/gen build/host/listen
 	./scripts/test-gen-decode.sh
 
 test: test-start-bit
 .PHONY: test-start-bit
-test-start-bit:
+test-start-bit: build/host/gen build/host/listen
 	./scripts/test-start-bit.sh
 
 test: test-coeffs
 .PHONY: test-coeffs
-test-coeffs:
+test-coeffs: build/host/gen build/host/listen
 	./scripts/test-coeffs.sh
 
 test: test-framing
 .PHONY: test-framing
-test-framing:
+test-framing: build/host/gen build/host/listen
 	./scripts/test-framing.sh
 
 # The `generic` target builds things that need no special hardware.
