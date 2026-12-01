@@ -2,6 +2,9 @@
 set -euo pipefail
 temp=$(mktemp -d)
 here="$(dirname "$0")"
+: "${TOP:=$here/..}"
+: "${GEN:=$TOP/build/host/gen}"
+: "${LISTEN:=$TOP/listen}"
 ${TRAP:-trap} "rm -rf $temp" EXIT
 
 fail ()
@@ -20,19 +23,19 @@ fail ()
 # instead of using one.
 
 for chan in 0 1; do
-    printf 'HELLO WORLD' | "$here/../gen" -C "$chan" > "$temp/message-raw"
-    printf '' | "$here/../gen" -C 0 > "$temp/carrier-raw"
+    printf 'HELLO WORLD' | "$GEN" -C "$chan" > "$temp/message-raw"
+    printf '' | "$GEN" -C 0 > "$temp/carrier-raw"
 
     for window in 2 3 4 5 6 7 8; do
         for offset in 4 12; do
             # A carrier stream carries no start bit, so there is nothing to decode.
-            "$here/../listen" -C "$chan" -W "$window" -T 10 -H 10 -O "$offset" \
+            "$LISTEN" -C "$chan" -W "$window" -T 10 -H 10 -O "$offset" \
                 < "$temp/carrier-raw" > "$temp/carrier-out"
             test ! -s "$temp/carrier-out" ||
                 fail "carrier decodes as a character at window $window offset $offset"
 
             # The message has to come back byte for byte, with nothing in front of it.
-            "$here/../listen" -C "$chan" -W "$window" -T 10 -H 10 -O "$offset" \
+            "$LISTEN" -C "$chan" -W "$window" -T 10 -H 10 -O "$offset" \
                 < "$temp/message-raw" > "$temp/message-out"
             cmp <(printf 'HELLO WORLD') "$temp/message-out" ||
                 fail "message does not round trip at window $window offset $offset"

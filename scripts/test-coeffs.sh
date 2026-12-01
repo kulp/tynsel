@@ -2,6 +2,9 @@
 set -euo pipefail
 temp=$(mktemp -d)
 here="$(dirname "$0")"
+: "${TOP:=$here/..}"
+: "${GEN:=$TOP/build/host/gen}"
+: "${LISTEN:=$TOP/listen}"
 ${TRAP:-trap} "rm -rf $temp" EXIT
 
 fail ()
@@ -19,8 +22,8 @@ fail ()
 message='HELLO WORLD'
 for channel in 0 1; do
     printf '%s' "$message" |
-        "$here/../gen" -C "$channel" > "$temp/channel$channel-raw"
-    "$here/../listen" -C "$channel" -W 7 -T 10 -H 10 -O 12 \
+        "$GEN" -C "$channel" > "$temp/channel$channel-raw"
+    "$LISTEN" -C "$channel" -W 7 -T 10 -H 10 -O 12 \
         < "$temp/channel$channel-raw" > "$temp/decoded$channel"
     # The demodulator has to come to a decision about the carrier lead-in before
     # it reads a character, so the decode has to be byte for byte the message.
@@ -31,10 +34,10 @@ done
 
 # Both channels round tripping is only meaningful while they stay distinguishable,
 # so audio from one must not decode through the other's filter pair either.
-printf '%s' "$message" | "$here/../gen" -C 1 > "$temp/fm-raw"
-"$here/../listen" -C 0 -W 7 -T 10 -H 10 -O 12 < "$temp/fm-raw" > "$temp/fm-as-am"
-printf '%s' "$message" | "$here/../gen" -C 0 > "$temp/am-raw"
-"$here/../listen" -C 1 -W 7 -T 10 -H 10 -O 12 < "$temp/am-raw" > "$temp/am-as-fm"
+printf '%s' "$message" | "$GEN" -C 1 > "$temp/fm-raw"
+"$LISTEN" -C 0 -W 7 -T 10 -H 10 -O 12 < "$temp/fm-raw" > "$temp/fm-as-am"
+printf '%s' "$message" | "$GEN" -C 0 > "$temp/am-raw"
+"$LISTEN" -C 1 -W 7 -T 10 -H 10 -O 12 < "$temp/am-raw" > "$temp/am-as-fm"
 test ! -s "$temp/fm-as-am" ||
     fail "channel one audio decodes through channel zero"
 test ! -s "$temp/am-as-fm" ||
