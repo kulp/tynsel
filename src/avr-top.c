@@ -76,10 +76,6 @@ typedef struct {
 } INTERRUPT_FLAGS;
 static volatile INTERRUPT_FLAGS *flags = (volatile INTERRUPT_FLAGS *)&GPIOR0;
 
-// Serial in and out
-volatile char serial_in  = 0;
-volatile char serial_out = 0;
-
 ISR(ADC0_RESRDY_vect)
 {
     flags->sample_ready = true;
@@ -90,6 +86,7 @@ decode_pumper CAT(pump_decoder,DECODE_BITS);
 decode_fini CAT(decode_state_fini,DECODE_BITS);
 
 encode_pusher CAT(encode_bytes,ENCODE_BITS);
+encode_pusher CAT(encode_carrier,ENCODE_BITS);
 sines_init CAT(init_sines,ENCODE_BITS);
 
 static void init(BYTE_STATE *bs, DECODE_STATE **ds)
@@ -109,6 +106,10 @@ _Noreturn static void run(BYTE_STATE *bs, DECODE_STATE *ds)
 {
     decode_pumper *pump_decoder = CAT(pump_decoder,DECODE_BITS);
     encode_pusher *encode_bytes = CAT(encode_bytes,ENCODE_BITS);
+    encode_pusher *encode_carrier = CAT(encode_carrier,ENCODE_BITS);
+
+    bool sending = false;
+    char byte = 0;
 
     while (true) {
         if (! flags->sample_ready) {
@@ -119,14 +120,26 @@ _Noreturn static void run(BYTE_STATE *bs, DECODE_STATE *ds)
 
         char received = 0;
         DECODE_DATA_TYPE audio_in = (DECODE_DATA_TYPE)ADC0.RES;
-        pump_decoder(&tt_serial, &incoming, COEFF_PAIR(incoming_channel), ds, &audio_in, &received);
-        serial_out = received;
+        // The pump's return value is the character-complete signal, and the
+        // byte it hands over is meaningful only with it; keeping the two apart
+        // matters below, where a framed zero byte has to echo as readily as a
+        // framed 'A'.
+        bool framed = false;
+        framed = pump_decoder(&tt_serial, &incoming, COEFF_PAIR(incoming_channel),
+                              ds, &audio_in, &received);
+        if (framed)
+            host_write(received);
+
+        if (! sending)
+            sending = host_read(&byte) != 0;
 
         ENCODE_DATA_TYPE out = 0;
-        encode_bytes(&tt_serial, bs, true, outgoing_channel, serial_in, &out);
-        DAC0.DATA = (register8_t)out;
+        if (sending && encode_bytes(&tt_serial, bs, true, outgoing_channel, byte, &out))
+            sending = false;
+        else
+            encode_carrier(&tt_serial, bs, true, outgoing_channel, 0, &out);
 
-        sleep_mode();
+        DAC0.DATA = (register8_t)out;
     }
 }
 
