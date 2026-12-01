@@ -169,8 +169,8 @@ build/hw/%: private CPPFLAGS += -Isrc/platform/avr
 CPPFLAGS += -idirafter src/platform/default
 
 .SECONDEXPANSION:
-build/hw/avr-top: ENCODE_BITS = 8
-build/hw/avr-top: DECODE_BITS = 16
+build/hw/avr-top build/hw/avr-top.o: ENCODE_BITS = 8
+build/hw/avr-top build/hw/avr-top.o: DECODE_BITS = 16
 build/hw/avr-top: build/hw/sine-precomp-$$(ENCODE_BITS)bit.o
 build/hw/avr-top: build/hw/encode-$$(ENCODE_BITS)bit.o
 build/hw/avr-top: build/hw/decode-$$(DECODE_BITS)bit.o
