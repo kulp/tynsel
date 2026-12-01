@@ -201,6 +201,15 @@ coeffs_%.h: $(if $(REGEN_COEFFS),scripts/gen_notch.m)
 %.o: CFLAGS += -MMD
 -include *.d
 
+# Disable built-in rules for predictability with separated build directories.
+.SUFFIXES:
+
+%.o: %.c
+	$(COMPILE.c) -o $@ $<
+
+%: %.o
+	$(LINK.c) -o $@ $^ $(LDLIBS)
+
 clean:
 	rm -f *.d *.o gen listen sine-gen-*bit
 
