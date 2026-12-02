@@ -191,6 +191,10 @@ FREQUENCIES = $(shell echo 'FREQUENCY_LIST(FLATTEN3)' | $(CC) -E -P -x c - $(CPP
 coeffs_%.h: $(if $(REGEN_COEFFS),scripts/gen_notch.m)
 	$(realpath scripts/gen_notch.m) $$(echo $* | (IFS=_; read sample_rate notch_width rest ; echo $$sample_rate $$notch_width)) $(FREQUENCIES) > $@
 
+# coeff.c reaches the header only through a macro, which can be invisible to
+# `-MMD`.
+build/host/coeff.o build/hw/coeff.o: coeffs_8000_150_.h
+
 # Generate dependency files as objects are compiled, and read them back on the
 # next run. The block that used to iterate over $(PATS) never ran: PATS was
 # never defined, and neither were OBJ_PREFIXES, OBJ_SUFFIXES, or SOURCES, which
