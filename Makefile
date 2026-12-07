@@ -66,6 +66,13 @@ test: test-framing
 test-framing: build/host/gen build/host/listen
 	./scripts/test-framing.sh
 
+ifneq ($(HAVE_AVR_GCC),)
+test: test-sizes
+endif
+.PHONY: test-sizes
+test-sizes: build/hw/avr-top
+	./scripts/sizes.sh
+
 # The `generic` target builds things that need no special hardware.
 generic: build/host/gen build/host/listen build/host/sine-gen-8bit build/host/sine-gen-16bit
 

@@ -1,6 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 here=$(dirname $0)
+top=$(git rev-parse --show-toplevel)
+
+: "${TOP:=$top}"
+: "${TARGET:=$TOP/build/hw/avr-top}"
+
+: "${MAX_SIZE_text:=4096}"
+: "${MAX_SIZE_data:=128}"
+: "${MAX_SIZE_bss:=128}"
+: "${MAX_SIZE_eeprom:=64}"
 
 function summate ()
 {
@@ -15,18 +24,20 @@ function section_size ()
         (read kind addr off size rest ; echo $(( 0x$size )))
 }
 
-out=$(mktemp -d)
-echo >&2 "Output: $out"
+make --directory="$TOP" --jobs --always-make "$TARGET" &> /dev/null
 
-make --directory=$here/.. --jobs --always-make avr-top &> /dev/null
-cp -p avr-top $out/avr-top
+declare -n section
+for section in text data bss eeprom; do
+    section=$(section_size "$TARGET" ".${!section}")
 
-text=$(section_size $out/avr-top .text)
-data=$(section_size $out/avr-top .data)
-bss=$(section_size $out/avr-top .bss)
-eeprom=$(section_size $out/avr-top .eeprom)
+    printf ".%-7s %6d\n" "${!section}:" "$section"
+done
 
-printf ".text:   %6d\n" $text
-printf ".data:   %6d\n" $data
-printf ".bss:    %6d\n" $bss
-printf ".eeprom: %6d\n" $eeprom
+for section in text data bss eeprom; do
+    maxname="MAX_SIZE_${!section}"
+    max="${!maxname}"
+    if (( section > max )); then
+        echo >&2 "$0: section ${!section} is larger than the maximum $max"
+        exit 1
+    fi
+done
