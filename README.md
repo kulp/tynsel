@@ -49,6 +49,50 @@ decoder to the firmware's encoder with no host on either side of it. Both halves
 are optional the way `avr-top` is: with no `avr-gcc` or no libsimavr the targets are skipped with a warning and the check
 prints `skip:` instead of failing.
 
+The `sim-lemta-top` target runs that same ELF on the pack's own model of the part, the shared
+library that ships inside the pinned [lemta] checkout. Where `src/sim-avr/avr/io.h` replaces
+the modem block the datasheet describes, this path compiles the firmware against the toolchain's
+real device headers, and the model reads the part description that ships in the same pack as
+the library, so the datasheet's numbers are checked against two independent implementations
+rather than one. `src/sim-lemta` holds the driver and the firmware's end of the host link: it
+loads the linked ELF through the ELF's
+own program headers, which are what say which bytes of the file answer to flash and
+which to the RAM, writes a result into the ADC's register group and raises the
+readiness flag the way a real measurement landing does, and reaches the host link at the
+address `avr-nm` published when the ELF linked, which is where the firmware's own `host_read`
+and `host_write` keep their buffers. The model answers the ADC's result register with a
+conversion of its own rather than the sample the driver parked, which is why the waveform
+the firmware demodulates reaches the decoder through RAM: `host_sample()` hands over the
+byte the driver wrote in the buffer the decoder loads with a plain load. The DAC's cell
+answers with the waveform the model generates from the modulation the firmware writes, and
+advances about three times as often as those writes, so the modulation direction is recorded
+one byte per change of that cell; that recording decodes back to the character the host link
+was offered, byte for byte, which the gate asserts. What stays short of the libsimavr gate
+is the hearing direction, whose status on a complete waveform this gate reports rather than
+asserts. What this gate proves is that the firmware boots against the modern register shapes,
+runs at the event rhythm the interrupt cells give it, reads the RAM the driver wrote, and
+modulates byte for byte. The
+result register is 16 bit wide exactly as on the target, so this ELF builds the same codec
+widths as the libsimavr gate: 8 bit out through the DAC, 16 bit in through the ADC. The
+modern register sets the toolchain types these peripherals
+with carry no waveform clocking fields at all, so the lemta branch of `init` points the
+part's clock master at the 32 kHz oscillator instead. `scripts/test-sim-lemta.sh` checks that
+boot, that rhythm, that crossing and that modulation round trip, and reports what the model
+hears rather than asserting it. Where the model's ADC handler never fires, the driver
+bounds the events that hand the decoder no measurement, so the tier comes back bad
+with a line naming the count instead of running until it is killed, as lemta-findings.md
+records that host. `make test-slow` runs this gate with the waveform's
+carrier runs trimmed to 20 bits either side of the characters, which is 41m instead
+of 1h55m on the host that measured it, because the model costs about a third of a
+second per waveform sample; `scripts/sim-gate.sh` proves that trimmed audio decodes
+to the same text before any of it is spent on the model, and `make test-sim-lemta`
+keeps the whole waveform. Neither tier is in `make test`, which stays the fast host
+suite. The library is x86-64 Linux code by the checkout's own
+`docker/Dockerfile`, so the
+check runs natively on that platform and through a container elsewhere, and it prints `skip:`
+when the checkout, the library or the container host is missing, the way the libsimavr check
+does.
+
 ## Building
 
 In order to compute the notch filter coefficients, you will need the `signal` package installed for [GNU Octave]:
@@ -110,3 +154,4 @@ Sending from tynsel and receiving in [minimodem]:
 [soylent]: https://github.com/kulp/soylent
 [minimodem]: http://www.whence.com/minimodem/
 [GNU Octave]: https://octave.org
+[lemta]: https://github.com/kulp/lemta

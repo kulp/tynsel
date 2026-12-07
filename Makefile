@@ -11,6 +11,7 @@ HAVE_AVR_GCC := $(findstring $(shell command -v $(AVR_CC) >/dev/null && $(AVR_CC
 ifneq ($(HAVE_AVR_GCC),)
 TARGETS += build/hw/avr-top
 TARGETS += check-flash-size
+TARGETS += build/sim/sim-lemta.elf build/sim/sim-lemta.addr
 else
 $(warning No AVR compiler `$(AVR_CC)` was found; skipping AVR compilation)
 endif
@@ -26,6 +27,23 @@ endif
 SIMAVR_CPPFLAGS := $(shell pkg-config --cflags-only-I simavr libelf)
 SIMAVR_LDFLAGS := $(shell pkg-config --libs-only-L simavr libelf)
 SIMAVR_LIBS := $(shell pkg-config --libs simavr libelf)
+
+# The pack's own model of this part, which a second driver runs the same
+# firmware through. The model arrives as the shared library its pack ships
+# inside the pinned lemta checkout: an x86-64 Linux .so, built by that
+# checkout's own docker/Dockerfile. Nothing here builds or copies it, and no
+# ordinary target needs it. The gates that run the library name it through
+# LEMTA_PREFIX and say skip when it is missing, which is why only the ELF
+# that runs under it is gated on the AVR compiler above, while the checks
+# that run the library wait for the checkout, the library and a container
+# host, all of which scripts/test-sim-lemta.sh re-checks itself.
+export LEMTA_PREFIX ?=
+
+# The driver for that model needs no library at link time, because the
+# interface arrives through dlopen at run time, so this builds anywhere a
+# C11 compiler lives; it runs only where the pack's x86-64 Linux library
+# lives, which the gates under `test-slow` arrange.
+TARGETS += build/sim/sim-lemta-top
 
 ifneq ($(DEBUG),)
 CFLAGS += -g -O0
@@ -95,6 +113,34 @@ test: test-sim-avr
 test-sim-avr: build/host/gen build/host/listen build/sim/sim-avr-top build/sim/sim-avr.elf build/sim/sim-avr.eeprom
 	./scripts/test-sim-avr.sh
 
+# This branch's default path is `test-slow`, not `test`: `make test` is the
+# fast host suite. Even the trimmed model tier runs to tens of minutes on the
+# host that measured it, at about a third of a second per waveform sample
+# under the model, so the tiers that run the pack's library land here, where
+# the whole-waveform gate already was, and `test` stays runnable with no
+# lemta checkout, no container host and no x86-64 hardware at all. The
+# measurements behind those numbers are recorded in lemta-findings.md.
+.PHONY: test-slow
+test-slow: test
+
+# The model gate on the trimmed waveform: scripts/sim-gate.sh's gate_waveform
+# cut keeps the characters and drops the carrier runs, proving on the host
+# demodulator that the trimmed audio decodes to the same text, so the tier
+# answers about the framing rather than about the carrier coverage.
+test-slow: test-sim-lemta-fast
+.PHONY: test-sim-lemta-fast
+test-sim-lemta-fast: build/host/gen build/host/listen build/sim/sim-lemta-top build/sim/sim-lemta.elf build/sim/sim-lemta.addr
+	GATE_TRIM_BITS=20 ./scripts/test-sim-lemta.sh
+
+# The same gate on the whole waveform, which is the coverage the other two
+# simulator gates have: gen frames its output with about eight thousand
+# samples of constant carrier before the first bit edge, and a model run costs
+# about a third of a second per sample of it. Reachable by name, deliberately
+# out of `make test` and out of `test-slow`.
+.PHONY: test-sim-lemta
+test-sim-lemta: build/host/gen build/host/listen build/sim/sim-lemta-top build/sim/sim-lemta.elf build/sim/sim-lemta.addr
+	./scripts/test-sim-lemta.sh
+
 # The simulator compiles src/avr-top.c against the stand-in headers in src/sim,
 # so the embedded sources are compiled and run on a host that has no AVR toolchain.
 # -Dmain= lets src/sim/top.c own main() and call the firmware's.
@@ -157,6 +203,73 @@ build/sim/sim-avr-top.o: src/sim-avr/sim-avr-top.c | build/sim
 build/sim/sim-avr-top: build/sim/sim-avr-top.o
 build/sim/sim-avr-top: LDFLAGS += $(SIMAVR_LDFLAGS)
 build/sim/sim-avr-top: LDLIBS += $(SIMAVR_LIBS) -lm
+
+# The ELF the pack's own model of this part runs: the same firmware sources,
+# compiled against the toolchain's real device headers instead of the modem
+# block src/sim-avr/avr/io.h stands in for. -DTYNSEL_SIM_LEMTA is what makes
+# that header stand aside, and src/avr-top.c's branches under it configure the
+# part's clock master and result flag the way the model's silicon answers them.
+# The codec matches the libsimavr gate's widths exactly: 8 bit out through the
+# DAC, 16 bit in through the ADC's result register. Same widths, different
+# directions: this model answers the ADC with a conversion of its own, so the
+# gate scripts/test-sim-lemta.sh runs checks the boot, the rhythm and the RAM
+# host link, not the waveform the other gate carries.
+build/hw/avr-top-lemta.o: ENCODE_BITS = 8
+build/hw/avr-top-lemta.o: DECODE_BITS = 16
+# The EEPROM is the one header this flavor does not take from the toolchain,
+# and the reason is measured rather than assumed: with <avr/eeprom.h> real, this
+# part links a 16-byte .eeprom load segment at the fiction 0x810000, which the
+# loader maps into the data segment as 0x10000, while the part's own description
+# gives the RAM as Origin 0x803f00 for 0x100 bytes, so the model answers that
+# write with no and the loader calls it fatal before the firmware has run a
+# byte. src/sim-lemta/avr/eeprom.h keeps the configuration where the CPU can
+# read it, the way src/sim/avr/eeprom.h does for the plain simulator, and the
+# registers, the interrupt flag and the sleep modes still come from the real
+# headers, which is what this gate consults the model about.
+build/hw/avr-top-lemta.o: CPPFLAGS += -Isrc/sim-lemta
+build/hw/avr-top-lemta.o: CPPFLAGS += -DTYNSEL_SIM_LEMTA=1
+build/hw/avr-top-lemta.o: src/avr-top.c | build/hw
+	$(COMPILE.c) -o $@ $<
+
+# The host end is the lemta one: src/sim-lemta/host.c, sized from src/sim-lemta
+# /registers.h to the 256 bytes of RAM this model gives the part rather than
+# the 576 the libsimavr map gives it. host.c's own directory comes first on
+# the quote include, so this object gets the lemta struct and its buffers.
+build/hw/lemta-host.o: CPPFLAGS += -Isrc -DTYNSEL_SIM_LEMTA=1
+build/hw/lemta-host.o: src/sim-lemta/host.c | build/hw
+	$(COMPILE.c) -o $@ $<
+
+build/sim/sim-lemta.elf: ENCODE_BITS = 8
+build/sim/sim-lemta.elf: DECODE_BITS = 16
+build/sim/sim-lemta.elf: build/hw/avr-top-lemta.o
+build/sim/sim-lemta.elf: build/hw/sine-precomp-8bit.o
+build/sim/sim-lemta.elf: build/hw/encode-8bit.o
+build/sim/sim-lemta.elf: build/hw/decode-16bit.o
+build/sim/sim-lemta.elf: build/hw/decode-static-16bit.o
+build/sim/sim-lemta.elf: build/hw/coeff.o
+build/sim/sim-lemta.elf: build/hw/lemta-host.o
+build/sim/sim-lemta.elf: | build/sim
+	$(AVR_CC) $(AVR_OPTFLAGS) $(AVR_ARCH_FLAGS) -o $@ $(filter %.o,$^) $(LDLIBS)
+
+# The address only a link can tell: where tynsel_sim_host landed in this ELF.
+# The driver reads that one line to reach the buffers the firmware's own
+# host_read and host_write use, published the way the pack's own demo publishes
+# the addresses its simulator harness needs.
+AVR_NM ?= avr-nm
+build/sim/sim-lemta.addr: build/sim/sim-lemta.elf
+	$(AVR_NM) $< | awk '$$3 == "tynsel_sim_host" { print "0x" $$1; exit }' > $@
+
+# The driver for the second simulator. It needs no library at link time,
+# because the interface arrives through dlopen at run time, so this builds
+# anywhere a C11 compiler lives; it runs only where the pack's x86-64 Linux
+# library lives, which scripts/test-sim-lemta.sh arranges. dlopen needs no
+# flag where dlfcn.h lives in libc, and one where it does not.
+build/sim/sim-lemta-top.o: CPPFLAGS += -Isrc/sim-lemta -Isrc/sim-avr
+build/sim/sim-lemta-top.o: src/sim-lemta/sim-lemta-top.c | build/sim
+	$(COMPILE.c) -o $@ $<
+
+build/sim/sim-lemta-top: build/sim/sim-lemta-top.o
+build/sim/sim-lemta-top: LDLIBS += $(if $(filter Linux,$(shell uname -s)),-ldl)
 
 build/host/sine-gen%: AVR_CPPFLAGS =#ensure we do not get flags meant for embedded
 build/host/sine-gen%: AVR_CFLAGS =#  ensure we do not get flags meant for embedded
