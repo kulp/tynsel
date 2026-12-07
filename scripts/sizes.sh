@@ -21,12 +21,10 @@ function section_size ()
 
 make --directory="$TOP" --jobs --always-make "$TARGET" &> /dev/null
 
-text=$(section_size "$TARGET" .text)
-data=$(section_size "$TARGET" .data)
-bss=$(section_size "$TARGET" .bss)
-eeprom=$(section_size "$TARGET" .eeprom)
+declare -n section
+for section in text data bss eeprom; do
+    section=$(section_size "$TARGET" ".${!section}")
 
-printf ".text:   %6d\n" $text
-printf ".data:   %6d\n" $data
-printf ".bss:    %6d\n" $bss
-printf ".eeprom: %6d\n" $eeprom
+    printf ".%-7s %6d\n" "${!section}:" "$section"
+done
+
