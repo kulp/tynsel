@@ -23,6 +23,8 @@
 #ifndef HOST_H_
 #define HOST_H_
 
+#include <stdbool.h> // host_trace()'s bool under the lemta switch
+
 // The other end of the modem: an RS-232 host, or the simulator's stdio. The
 // teletype side of the modem is audio, and this side is bytes; the firmware
 // knows nothing about how the bytes travel, so exactly one implementation is
@@ -33,5 +35,17 @@
 // for the host, and a sample that goes unhandled is lost by both directions.
 int host_read(char *byte);
 void host_write(char byte);
+
+#ifdef TYNSEL_SIM_LEMTA
+// Diagnostic for the lemta demodulation direction: the firmware reports the
+// demodulator's own lock/countdown/bit state into the host struct's RAM so
+// the driver, which parks the waveform but cannot see inside the decoder,
+// can tell a waveform that fails to lock from one that locks and stalls.
+// Only the lemta build's host end (src/sim-lemta/host.c) defines it and only
+// its firmware calls it, hence the guard: the other builds have neither the
+// definition nor the call.
+void host_trace(bool locked, int off, unsigned int bit, int mod,
+        unsigned int pwr_a, unsigned int pwr_b, int filt_a, int filt_b);
+#endif
 
 #endif

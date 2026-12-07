@@ -68,6 +68,9 @@ decode_pumper pump_decoder16;
 decode_fini decode_state_fini8;
 decode_fini decode_state_fini16;
 
+decode_dumper dump_decode_state8;
+decode_dumper dump_decode_state16;
+
 int main(int argc, char *argv[])
 {
     FILE *input_stream = stdin;
@@ -123,8 +126,27 @@ int main(int argc, char *argv[])
         }
 
         char out = 0;
-        if (pump_decoder(&config, &audio, COEFF_PAIR(audio.channel), state, &in, &out))
+        bool emitted = pump_decoder(&config, &audio, COEFF_PAIR(audio.channel),
+                                   state, &in, &out);
+        if (emitted)
             fputc(out, output_stream);
+
+        // Diagnostic reference (opt-in via TYNSELMOD): the modulation integrator,
+        // the framing counters and whether this pump completed a byte, after each
+        // pump, so a model's stream can be diffed against listen's over the same
+        // waveform and so listen alone can say where a decoder's own resync eats
+        // waveform samples. Off by default so listen's stderr stays clean for
+        // ordinary use.
+        if (getenv("TYNSELMOD")) {
+            int lk, of, md, fa, fb;
+            unsigned bt, pa, pb;
+            if (bits == 16)
+                dump_decode_state16(state, &lk, &of, &bt, &md, &pa, &pb, &fa, &fb);
+            else
+                dump_decode_state8(state, &lk, &of, &bt, &md, &pa, &pb, &fa, &fb);
+            fprintf(stderr, "MOD %d %u %u lk %d off %d bit %u fa %d fb %d%s\n",
+                    md, pa, pb, lk, of, bt, fa, fb, emitted ? " EMIT" : "");
+        }
     }
 
     fini_decoder(state);

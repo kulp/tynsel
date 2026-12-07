@@ -37,7 +37,7 @@ typedef FILTER_IN_DATA FILTER_OUT_DATA;
 typedef int8_t POWER_IN_DATA;
 typedef int8_t RUNS_OUT_DATA;
 
-typedef POWER_OUT_DATA RUNS_IN_DATA;
+typedef POWER_SUM_DATA RUNS_IN_DATA;
 typedef RUNS_OUT_DATA DECODE_IN_DATA;
 
 struct bits_state {
@@ -49,8 +49,10 @@ struct bits_state {
 
 struct power_state {
     POWER_OUT_DATA window[MAX_POWER_SAMPLES];
-    POWER_OUT_DATA sum;
     uint8_t ptr;
+    // The window the pump was configured with, kept so the reading can be
+    // summed back out of the window by anything that only holds the state.
+    uint8_t window_size;
     bool primed;
 };
 

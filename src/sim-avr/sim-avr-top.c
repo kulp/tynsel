@@ -64,10 +64,15 @@
 // model differently.
 static const char *const core_names[] = { "attiny412", "attiny4313", "attiny1634" };
 
-// One audio sample is 125 ticks of the 1 MHz peripheral clock, and the
-// firmware burns a few hundred cycles a sample; this is only the runaway
-// guard for a firmware that never parks again.
-#define CYCLE_CAP (1u << 26)
+// The runaway guard, measured one park at a time: the firmware parks once an
+// audio sample, and one sample costs the core 3042 cycles on the gate's
+// waveform, 2725 of them before the demodulator started summing its power
+// reading out of the window instead of carrying it. A firmware that never
+// parks again is a property of one wait, so the guard is too. Held to the
+// whole run instead, the same constant failed a run that was merely more
+// expensive: 2^26 cycles ran out 491 samples from the end of a 22546-sample
+// waveform, at 67109467 cycles spent.
+#define CYCLES_PER_PARK_CAP (1u << 16)
 
 static FILE *audio_in;
 static FILE *audio_out;
@@ -86,6 +91,7 @@ static const char *eeprom_image;  // -E names the ELF's EEPROM image, which the
 static unsigned long parks;
 static int last_state;
 static uint16_t echo_cell; // where the ELF's tynsel_sim_echo landed
+static avr_cycle_count_t cycles_at_park; // the cycle count the last park saw
 
 static unsigned int samples_in, samples_out, bytes_decoded, bytes_sent;
 
@@ -241,6 +247,11 @@ static void offer_host_text(void)
 static void park(avr_t *avr, avr_cycle_count_t how_long)
 {
     (void) how_long; // simulated time only matters to the wall clock, and nothing here waits
+
+    // This park closes the previous wait and opens the next one, so the cycles
+    // from here to the next park are one sample's worth of firmware, which is
+    // what the runaway guard compares against.
+    cycles_at_park = core->cycle;
 
     // The burst is offered here rather than at startup because the C runtime
     // clears .bss on its way to main, and the link's buffers live there. The
@@ -509,9 +520,11 @@ int main(int argc, char *argv[])
 
     int state;
     while (! stopped && (last_state = state = avr_run(core)) != cpu_Stopped) {
-        if (state == cpu_Crashed || core->cycle > CYCLE_CAP) {
-            fprintf(stderr, "sim-avr: the core stopped after %u events: state %d pc 0x%x\n",
-                    samples_in, state, core->pc);
+        if (state == cpu_Crashed || core->cycle - cycles_at_park > CYCLES_PER_PARK_CAP) {
+            fprintf(stderr, "sim-avr: the core stopped after %u events: "
+                    "state %d pc 0x%x, %lu cycles since the last park\n",
+                    samples_in, state, core->pc,
+                    (unsigned long) (core->cycle - cycles_at_park));
             report_and_exit(EXIT_FAILURE);
         }
     }

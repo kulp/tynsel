@@ -34,6 +34,18 @@
 #ifndef TYNSEL_SIM_AVR_IO_H_
 #define TYNSEL_SIM_AVR_IO_H_
 
+#ifdef TYNSEL_SIM_LEMTA
+// The firmware built for the pack's own model of this part takes the toolchain's
+// real device header instead of this file, because that header's map is the one
+// the model answers to: it raises the ADC's result flag from the interrupt
+// control the datasheet gives the part, its clock peripheral answers CLKCTRL,
+// and its DAC cell answers the stimulus the interface writes. What this file
+// replaces is exactly the silicon the model has and a reverse-engineered modem
+// block does not, so under the switch there is nothing to replace and the real
+// header is taken as it is.
+#include_next <avr/io.h>
+#else
+
 #include "../registers.h"
 
 // The real header first, so sei(), cli(), sleep_mode(), EEMEM and the vector
@@ -97,5 +109,7 @@
 // a no-op here, as it is in src/sim/avr/io.h.
 #define CLK_WriteProtection_Disable() ((void) 0)
 #define CLK_WriteProtection_Restore() ((void) 0)
+
+#endif // TYNSEL_SIM_LEMTA
 
 #endif

@@ -24,6 +24,8 @@
 #define COEFF_H_
 
 #include "types.h"
+#include <stdbool.h>
+#include <stdint.h>
 
 #define COEFF_FRACTIONAL_BITS 14
 

@@ -32,6 +32,15 @@
 
 typedef uint16_t POWER_OUT_DATA;
 
+// A window's worth of squared measurements: at most MAX_POWER_SAMPLES entries,
+// each the square of a value bounded by 127, so the reading reaches 112,903
+// and does not fit the 16-bit type the squares go in. The reading is kept 32-
+// bit and recomputed from the window each pump instead of carried between
+// pumps: a carried one overflows outright on that arithmetic, and once it
+// has wrapped it stays wrong for the rest of a run even after the squares
+// that caused it have left the window.
+typedef uint32_t POWER_SUM_DATA;
+
 // The windowed square sum holds at most this many samples, so a measurement
 // window cannot be wider; AUDIO_CONFIG::window_size is bounded by it.
 #define MAX_POWER_SAMPLES 8
@@ -44,7 +53,7 @@ typedef struct {
     // Compared against the sum of the squares the window holds, so this is on
     // the squared scale, and the reading grows with window_size: at the default
     // window of seven, a threshold of ten is a per-sample magnitude of about 1.2.
-    POWER_OUT_DATA threshold;
+    POWER_SUM_DATA threshold;
     int8_t       hysteresis;
     int8_t       offset;
 } AUDIO_CONFIG;
@@ -61,6 +70,25 @@ typedef bool decode_pumper(
         DECODE_STATE *s,
         void *in,
         char *out
+    );
+
+// Reads back the demodulator's lock and bit-sync without exposing the state
+// struct to the caller. Only the lemta simulator's firmware and the reference
+// dumper in listen call it. mod reports the modulation integrator (runs_state::
+// current), the value that decides each bit, and pwr_a/pwr_b the two per-channel
+// Goertzel powers whose comparison produces it, so a host that parks the waveform
+// can diff its own modulation against a reference run over the same audio and
+// tell a swapped-channel result from a wrong-magnitude one.
+typedef void decode_dumper(
+        const DECODE_STATE *s,
+        int *locked,
+        int *off,
+        unsigned *bit,
+        int *mod,
+        unsigned *pwr_a,
+        unsigned *pwr_b,
+        int *filt_a,
+        int *filt_b
     );
 
 #endif

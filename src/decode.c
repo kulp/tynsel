@@ -85,15 +85,30 @@ static bool decode(const SERIAL_CONFIG *c, struct bits_state *s, int8_t offset, 
     return false;
 }
 
+// The power measurement, summed out of the window it covers. Kept as a
+// function rather than a field the pump updates so that a reader holding only
+// the state -- the demodulator's dump, which both this driver and `listen`
+// call -- sees the same number the integrator was compared against, and so
+// that no arithmetic on a stale accumulator can survive a pump.
+static POWER_SUM_DATA power_reading(const struct power_state *s)
+{
+    POWER_SUM_DATA total = 0;
+    uint8_t i;
+
+    for (i = 0; i < s->window_size; i++)
+        total += s->window[i];
+
+    return total;
+}
+
 // A sum of squares over a sliding window, which is a power measurement: the root
 // is expensive on the target and monotonic, so AUDIO_CONFIG::threshold is compared
 // against the squared scale. The sum is not divided by the window size, so
 // widening the window raises the reading without changing the audio at all.
-static bool power(const uint8_t window_size, struct power_state *s, POWER_IN_DATA datum, POWER_OUT_DATA *out)
+static bool power(const uint8_t window_size, struct power_state *s, POWER_IN_DATA datum, POWER_SUM_DATA *out)
 {
-    s->sum -= s->window[s->ptr];
     s->window[s->ptr] = (POWER_OUT_DATA)(datum * datum);
-    s->sum += s->window[s->ptr];
+    s->window_size = window_size;
 
     if (s->ptr == window_size - 1)
         s->primed = true;
@@ -103,7 +118,7 @@ static bool power(const uint8_t window_size, struct power_state *s, POWER_IN_DAT
         s->ptr = 0;
 
     if (s->primed)
-        *out = s->sum;
+        *out = power_reading(s);
 
     return s->primed;
 }
@@ -159,6 +174,46 @@ static bool filter(const struct filter_config * PROGMEM c, struct filter_state *
     return true;
 }
 
+// The demodulator keeps its state behind an incomplete type in the caller
+// (src/avr-top.c never sees struct decode_state), so a host that wants to
+// watch the demodulator's progress -- here the lemta driver's simulator, to
+// tell a waveform that fails to lock from one that locks and stalls -- reads
+// it through this. The firmware calls it only under the lemta switch, so the
+// extra call costs the other builds nothing.
+void CAT(dump_decode_state,DECODE_BITS)(
+        const DECODE_STATE *s,
+        int *locked,
+        int *off,
+        unsigned *bit,
+        int *mod,
+        unsigned *pwr_a,
+        unsigned *pwr_b,
+        int *filt_a,
+        int *filt_b
+    )
+{
+    if (locked)
+        *locked = s->run.locked;
+    if (off)
+        *off = s->dec.off;
+    if (bit)
+        *bit = s->dec.bit;
+    if (mod)
+        *mod = s->run.current;
+    if (pwr_a)
+        *pwr_a = power_reading(&s->power[0]);
+    if (pwr_b)
+        *pwr_b = power_reading(&s->power[1]);
+    if (filt_a)
+        *filt_a = s->filt[0].out[(s->filt[0].ptr + 2u) % 3u];
+    // filt_b is the other filter's output, not the first one's input history:
+    // reading filt[0].in here gave a column that tracked the waveform's raw
+    // bytes, which is what made a probe of the two filters look like a filter
+    // that died while its partner grew.
+    if (filt_b)
+        *filt_b = s->filt[1].out[(s->filt[1].ptr + 2u) % 3u];
+}
+
 bool CAT(pump_decoder,DECODE_BITS)(
         const SERIAL_CONFIG *c,
         const AUDIO_CONFIG *audio,
@@ -177,7 +232,7 @@ bool CAT(pump_decoder,DECODE_BITS)(
         )
         return false;
 
-    POWER_OUT_DATA ra = 0, rb = 0;
+    POWER_SUM_DATA ra = 0, rb = 0;
     if (
             ! power(audio->window_size, &s->power[0], (int8_t)SHRINK((FILTER_OUT_DATA)(f[0] - *in), int8_t), &ra)
         ||  ! power(audio->window_size, &s->power[1], (int8_t)SHRINK((FILTER_OUT_DATA)(f[1] - *in), int8_t), &rb)
