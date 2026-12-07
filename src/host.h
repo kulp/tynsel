@@ -24,6 +24,7 @@
 #define HOST_H_
 
 #include <stdbool.h> // host_trace()'s bool under the lemta switch
+#include <stdint.h> // host_sample()'s int16_t under the lemta switch
 
 // The other end of the modem: an RS-232 host, or the simulator's stdio. The
 // teletype side of the modem is audio, and this side is bytes; the firmware
@@ -37,6 +38,17 @@ int host_read(char *byte);
 void host_write(char byte);
 
 #ifdef TYNSEL_SIM_LEMTA
+// The lemta model cannot be fed a waveform through the ADC's result register:
+// its high byte, the sign this decoder reads, answers only the model's own
+// conversion. So the driver parks one signed waveform sample in the host
+// struct's RAM and host_sample() hands it to the firmware in place of reading
+// ADC0.RES. The handler fires about three times per waveform sample the driver
+// parks, so the return value says whether this firing has a measurement of its
+// own: it returns nonzero and stores the sample when the driver parked one the
+// firmware has not taken yet, and zero otherwise, because demodulating one
+// measurement twice stretches the waveform.
+int host_sample(int16_t *sample);
+
 // Diagnostic for the lemta demodulation direction: the firmware reports the
 // demodulator's own lock/countdown/bit state into the host struct's RAM so
 // the driver, which parks the waveform but cannot see inside the decoder,

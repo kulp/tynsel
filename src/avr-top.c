@@ -119,14 +119,30 @@ typedef struct {
 static volatile INTERRUPT_FLAGS interrupt_flags;
 static volatile INTERRUPT_FLAGS *flags = &interrupt_flags;
 
+#if defined(TYNSEL_SIM_LEMTA)
+// The pack's own model of this part keeps the ADC's result flag raised until
+// the handler clears it, which is what the datasheet asks of a handler: the
+// next measurement raises nothing while the last one is still acknowledged.
+// The plain simulator and the libsimavr path clear the datasheet's flag
+// themselves, because their stand-in peripherals have no flag of their own
+// to hold, so this expands to nothing there.
+#define TYNSEL_ADC0_RESULT_CLEARED() ADC0.INTFLAGS = 0
+#else
+#define TYNSEL_ADC0_RESULT_CLEARED() ((void) 0)
+#endif
+
 ISR(ADC0_RESRDY_vect)
 {
     flags->sample_ready = true;
+    TYNSEL_ADC0_RESULT_CLEARED();
 }
 
 decode_init CAT(decode_state_init,DECODE_BITS);
 decode_pumper CAT(pump_decoder,DECODE_BITS);
 decode_fini CAT(decode_state_fini,DECODE_BITS);
+#if defined(TYNSEL_SIM_LEMTA)
+decode_dumper CAT(dump_decode_state,DECODE_BITS);
+#endif
 
 encode_pusher CAT(encode_bytes,ENCODE_BITS);
 encode_pusher CAT(encode_carrier,ENCODE_BITS);
@@ -138,6 +154,24 @@ static void init(BYTE_STATE *bs, DECODE_STATE **ds)
     // them, and the peripherals below are what starts the samples arriving.
     load_configuration();
 
+#if defined(TYNSEL_SIM_LEMTA)
+    // The pack's model of this part is the part: its ADC measures on command
+    // and only while one of the part's oscillators runs, and the modern family
+    // register sets the toolchain types these peripherals with carry no
+    // waveform clocking fields at all. So the clock master is pointed at the
+    // 32 kHz oscillator with the prescaler off, the ADC is enabled with its
+    // result ready interrupt selected, and the DAC is enabled with its output
+    // enabled. These are the cells the toolchain's own device header names for
+    // this part, which is the map the model answers to, and the model's
+    // conversion takes a few dozen core cycles: that is what spaces the
+    // samples, rather than the tick count the datasheet's waveform clocking
+    // would have set.
+    CLKCTRL.MCLKCTRLA = CLKCTRL_CLKSEL_OSCULP32K_gc;
+    CLKCTRL.MCLKCTRLB = 0;
+    ADC0.CTRLA = ADC_ENABLE_bm;
+    ADC0.INTCTRL = ADC_RESRDY_bm;
+    DAC0.CTRLA = DAC_ENABLE_bm | DAC_OUTEN_bm;
+#else
     // The clock controller is what paces the loop on this part: the 412's
     // oscillator runs at 20 MHz and the prescaler divides the system clock by
     // 2 * 10, which is the 1 MHz CLOCK_MASTER_HZ the sample loop counts on.
@@ -159,6 +193,7 @@ static void init(BYTE_STATE *bs, DECODE_STATE **ds)
     // The DAC has no clocked write mode here either: enabling it with its
     // output buffer is the whole setup, and each DATA write is one sample out.
     DAC0.CTRLA = DAC_ENABLE_bm | DAC_OUTEN_bm;
+#endif
 
     // Idle sleep parks the CPU between samples and leaves the peripherals running,
     // which is the datasheet's first sleep mode; deep sleep would cost the
@@ -185,6 +220,9 @@ _Noreturn static void run(BYTE_STATE *bs, DECODE_STATE *ds)
     decode_pumper *pump_decoder = CAT(pump_decoder,DECODE_BITS);
     encode_pusher *encode_bytes = CAT(encode_bytes,ENCODE_BITS);
     encode_pusher *encode_carrier = CAT(encode_carrier,ENCODE_BITS);
+#if defined(TYNSEL_SIM_LEMTA)
+    decode_dumper *dump_state = CAT(dump_decode_state,DECODE_BITS);
+#endif
 
     uint16_t lead_in = CARRIER_LEAD_IN_SAMPLES;
 
@@ -208,16 +246,44 @@ _Noreturn static void run(BYTE_STATE *bs, DECODE_STATE *ds)
         flags->sample_ready = false;
 
         char received = 0;
-        DECODE_DATA_TYPE audio_in = (DECODE_DATA_TYPE)ADC0.RES;
+        DECODE_DATA_TYPE audio_in = 0;
+        // A demodulation is worth running only when it has a waveform measurement
+        // of its own; `worth_pumping` says whether this firing carries one, and
+        // the pump is gated on it below.
+        bool worth_pumping = true;
+#if defined(TYNSEL_SIM_LEMTA)
+        // The handler acknowledges the measurement by clearing the flag this
+        // model keeps raised, which is TYNSEL_ADC0_RESULT_CLEARED above, so
+        // nothing here has to read the result register for its sake. The
+        // waveform the decoder demodulates comes from host_sample(), because
+        // this model owns the register's high byte, the sign this decoder
+        // reads, and would corrupt a waveform taken from it. That firing
+        // happens about three times per waveform sample the driver parks, so
+        // the return value is what keeps one measurement from being
+        // demodulated twice, which stretches the waveform.
+        worth_pumping = host_sample(&audio_in) != 0;
+#else
+        audio_in = (DECODE_DATA_TYPE) ADC0.RES;
+#endif
         // The pump's return value is the character-complete signal, and the
         // byte it hands over is meaningful only with it; keeping the two apart
         // matters below, where a framed zero byte has to echo as readily as a
-        // framed 'A'.
+        // framed 'A'. The pump itself is only worth running when this firing
+        // carries a measurement of its own, which `worth_pumping` says.
         bool framed = false;
-        framed = pump_decoder(&tt_serial, &incoming, COEFF_PAIR(incoming_channel),
+        framed = worth_pumping && pump_decoder(&tt_serial, &incoming, COEFF_PAIR(incoming_channel),
                               ds, &audio_in, &received);
         if (framed)
             host_write(received);
+#if defined(TYNSEL_SIM_LEMTA)
+        if (worth_pumping) {
+            int locked, off, mod, filt_a, filt_b;
+            unsigned bit, pwr_a, pwr_b;
+
+            dump_state(ds, &locked, &off, &bit, &mod, &pwr_a, &pwr_b, &filt_a, &filt_b);
+            host_trace(locked, off, bit, mod, pwr_a, pwr_b, filt_a, filt_b);
+        }
+#endif
 
         while (queued < HOST_BUFFER_BYTES &&
                host_read(&queue[(head + queued) & HOST_BUFFER_MASK]))
