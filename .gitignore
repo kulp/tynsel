@@ -21,4 +21,8 @@ sim-avr.eeprom
 sim-lemta-top
 sim-lemta.elf
 sim-lemta.addr
+adc-demo.elf
+adc-demo.bin
+.tynsel-probe
+.tynsel-aws
 avr-top.bin

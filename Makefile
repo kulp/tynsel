@@ -119,7 +119,13 @@ test-sim-avr: build/host/gen build/host/listen build/sim/sim-avr-top build/sim/s
 # under the model, so the tiers that run the pack's library land here, where
 # the whole-waveform gate already was, and `test` stays runnable with no
 # lemta checkout, no container host and no x86-64 hardware at all. The
-# measurements behind those numbers are recorded in lemta-findings.md.
+# measurements behind those numbers are recorded in lemta-findings.md, as is
+# the host where the model's ADC handler never fires: there the gate's driver
+# bounds the events that hand the decoder no measurement, so the tier comes
+# back bad with a line naming the count instead of running until it is killed.
+# That bound counts events, and a host that emulates the model's library pays
+# minutes per event, so its verdict is hours in; the tier belongs on a host
+# that runs the library at native speed.
 .PHONY: test-slow
 test-slow: test
 
@@ -140,6 +146,23 @@ test-sim-lemta-fast: build/host/gen build/host/listen build/sim/sim-lemta-top bu
 .PHONY: test-sim-lemta
 test-sim-lemta: build/host/gen build/host/listen build/sim/sim-lemta-top build/sim/sim-lemta.elf build/sim/sim-lemta.addr
 	./scripts/test-sim-lemta.sh
+
+# The same gate on an x86-64 Linux instance, which is where the model's library
+# runs at native speed instead of under emulation, and where the whole-waveform
+# tier stops costing an hour. scripts/aws-sim-lemta.sh uploads this tree's
+# git-tracked files plus the firmware ELF and the address file only a link can
+# produce, compiles the gate's host side there, runs the gate, and copies the
+# log back under .tynsel-aws. It says skip when no instance is named, when the
+# named instance has no address to ssh to, or when the image is neither there
+# nor pullable, so a host with no AWS account configured has nothing to fail,
+# and neither target is in any test path at all.
+test-sim-lemta-aws:
+	./scripts/aws-sim-lemta.sh
+
+test-sim-lemta-aws-fast:
+	GATE_TRIM_BITS=20 ./scripts/aws-sim-lemta.sh
+
+.PHONY: test-sim-lemta-aws test-sim-lemta-aws-fast
 
 # The simulator compiles src/avr-top.c against the stand-in headers in src/sim,
 # so the embedded sources are compiled and run on a host that has no AVR toolchain.
@@ -478,3 +501,22 @@ clean:
 # The `clobber` rule cleans up generated code, too.
 clobber: clean
 	rm -f coeffs_*.h sinetable_*.h
+
+# The ADC probe: a program the size of the datasheet's single-conversion recipe
+# and nothing more, run twice under the pack's own model of the part, once per
+# stimulus value. Its claim is the measured one: the conversion completes there,
+# the DAC's digital cell answers the stimulus, and the model's own conversion
+# answers the result cell with zero, so the 10-bit reading the probe prints
+# comes from the interface's own write of the scaled stimulus, two stimuli
+# giving two different nonzero readings. scripts/probe-adc.sh builds it,
+# harvests the addresses the runner needs, prints the cells the model answers,
+# and says skip when the AVR compiler, the toolchain image or the harness's
+# unpacked library is missing, which is what keeps it out of the ordinary
+# test path.
+probe-adc: probes/adc-demo.elf
+	@scripts/probe-adc.sh
+
+probes/adc-demo.elf: probes/adc-demo.c
+	@scripts/probe-adc.sh --build-only
+
+.PHONY: probe-adc
