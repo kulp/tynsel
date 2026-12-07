@@ -274,13 +274,14 @@ build/sim/sim-lemta.elf: build/hw/lemta-host.o
 build/sim/sim-lemta.elf: | build/sim
 	$(AVR_CC) $(AVR_OPTFLAGS) $(AVR_ARCH_FLAGS) -o $@ $(filter %.o,$^) $(LDLIBS)
 
-# The address only a link can tell: where tynsel_sim_host landed in this ELF.
-# The driver reads that one line to reach the buffers the firmware's own
-# host_read and host_write use, published the way the pack's own demo publishes
-# the addresses its simulator harness needs.
+# The addresses only a link can tell: where tynsel_sim_host and the firmware's
+# interrupt_flags landed in this ELF. The driver reads them to reach the buffers
+# the firmware's own host_read and host_write use, and to raise that flag cell
+# at whatever distance the link placed it, published the way the pack's own demo
+# publishes the addresses its simulator harness needs.
 AVR_NM ?= avr-nm
 build/sim/sim-lemta.addr: build/sim/sim-lemta.elf
-	$(AVR_NM) $< | awk '$$3 == "tynsel_sim_host" { print "0x" $$1; exit }' > $@
+	$(AVR_NM) $< | awk '$$3 == "tynsel_sim_host" || $$3 == "interrupt_flags" { print $$3, "0x" $$1 }' > $@
 
 # The driver for the second simulator. It needs no library at link time,
 # because the interface arrives through dlopen at run time, so this builds

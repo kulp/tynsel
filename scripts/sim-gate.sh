@@ -3,13 +3,14 @@
 # pair, scripts/test-sim-avr.sh's libsimavr pair, and scripts/test-sim-lemta.sh, the
 # gate that runs the firmware under the pack's own model). Source it, do not run it:
 # the caller owns the temp directory, the skip wording, and which assertions it
-# makes, because only the lemta model's answers are not yet byte-exact.
+# makes. Both simulator gates assert both audio directions byte for byte; the
+# plain-simulator pair checks what it can without a real modem.
 #
 # Everything in here used to be pasted into each script separately, which is
 # how gates that are meant to answer about the same audio came to disagree
-# about it: scripts/test-sim-avr.sh asserts that the hearing direction produced
-# the gate text, scripts/test-sim-lemta.sh prints how close the model gets
-# without asserting it, and a waveform cut too short to contain a character
+# about it: one gate asserted that the hearing direction produced the gate
+# text while the model gate printed how close it got without asserting it,
+# and a waveform cut too short to contain a character
 # reads as a demodulator that cannot demodulate at all (see lemta-findings.md).
 # Keeping the waveform, the container run, the modulation round trip and the
 # host link crossing in one place is what stops that drift.

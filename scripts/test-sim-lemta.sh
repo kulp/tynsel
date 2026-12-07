@@ -14,16 +14,17 @@ source "$here/sim-gate.sh"
 # skip rather than fail when the build, the checkout or the container is
 # missing.
 #
-# What this gate proves is the boot, the event rhythm and the RAM: the firmware
-# configures the modern register shapes the part description gives, the interrupt
-# cells drive its handler at the sample rate, and the bytes the driver puts in the
-# host link's buffers are read by the firmware's own host_read. The waveform does
-# cross here, but not the datasheet's way: the model answers the ADC's result
-# register with a conversion of its own and a write to the DAC's cell leaves the
-# waveform it samples unchanged, so the driver parks each sample in RAM and the
-# firmware reads it back through host_sample() in place of ADC0.RES. The modulation
-# direction is asserted byte for byte here, and how close the hearing direction
-# gets to byte-exact is what lemta-findings.md records.
+# What this gate proves is the boot, the event rhythm, the RAM, and both audio
+# directions: the firmware configures the modern register shapes the part
+# description gives, the interrupt cells drive its handler at the sample rate,
+# the bytes the driver puts in the host link's buffers are read by the firmware's
+# own host_read, the modulation captured from the DAC's cell decodes back to the
+# byte the host link was offered, and the demodulator the firmware runs over the
+# waveform hears the gate text byte for byte. The waveform does cross here, but
+# not the datasheet's way: the model answers the ADC's result register with a
+# conversion of its own and a write to the DAC's cell leaves the waveform it
+# samples unchanged, so the driver parks each sample in RAM and the firmware
+# reads it back through host_sample() in place of ADC0.RES.
 # The artifacts the gate runs, in the tree's own build directories.
 : "${GEN:=$root/build/host/gen}"
 : "${LISTEN:=$root/build/host/listen}"
@@ -93,17 +94,19 @@ gate_modulation_round_trip "$LISTEN" "$temp/modulation.raw" "$temp/want-mod" || 
     exit 1
 }
 
-# The hearing direction is reported, not asserted. Measured on this branch's
-# firmware, this model's framing machine tracks the modulation exactly as
-# `listen` does on the same waveform file (a bit edge every 27 waveform samples,
-# ten edges a group, some 44 groups crossing) and rejects every group, so 0 bytes
-# come out where libsimavr hears all 23 characters. What is left to find is the
-# sample value this model hands the demodulator, or the filter outputs derived
-# from it; asserting "at least one byte" would assert a result this branch does
-# not have, so the count and the text are printed for the record and the open
-# question lives in lemta-findings.md.
+# The hearing direction, asserted the way scripts/test-sim-avr.sh asserts it:
+# the firmware's own demodulator, running under the model over the same
+# waveform libsimavr hears the gate text from, has to report the gate text byte
+# for byte. The count and the text print as well, so a failure shows what came
+# out and not only that it differed.
+printf '%s' "$GATE_TEXT" > "$temp/want"
 printf 'heard %s bytes: ' "$(wc -c < "$temp/heard" | tr -d ' ')"
 cat "$temp/heard"
 printf '\n'
+cmp -s "$temp/want" "$temp/heard" || {
+    echo "bad: the model's demodulator did not hear the gate text"
+    echo "bad: $temp"
+    false
+}
 
 echo good

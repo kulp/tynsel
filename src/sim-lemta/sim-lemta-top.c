@@ -47,7 +47,8 @@
 // host link reuses struct tynsel_sim_host from src/sim-avr/registers.h
 // because src/sim-lemta/host.c defines that same shape in the ELF's RAM,
 // which is where the firmware's own host_read and host_write reach it; the
-// driver only ever reads the address avr-nm printed for it.
+// driver reads the addresses avr-nm printed for the host link and for the
+// firmware's interrupt flag cell, which the address file names.
 //
 // Samples are one byte wide: this path builds the 8 bit codec, because the
 // part description gives the ADC's result register no signal above the low
@@ -158,7 +159,8 @@ static FILE *audio_out;
 static const char *host_text; // the -m burst, the way a teletype types it
 static size_t host_length;
 
-static unsigned long host_base; // the ELF's full address for struct tynsel_sim_host
+static unsigned long host_base; // the physical address of struct tynsel_sim_host
+static unsigned long flags_base; // the physical address of the firmware's interrupt_flags
 
 static unsigned samples_in; // measurements the driver has handed over
 static unsigned stalled_events; // events since the firmware's read count moved
@@ -168,18 +170,16 @@ static unsigned bytes_decoded; // bytes the firmware has reported
 static bool stopped; // the recorded audio ended, so the run ends with it
 
 static bool host_link_read; // the firmware's own host_read took the burst the driver offered
-// The CPU's own interrupt flag cell (`interrupt_flags` in the ELF, one byte below
-// the published host link), OR-ed over every 65536th step of a run. Zero across
-// a whole run means the model never raised the register the firmware tests, so
-// the handler cannot have been entered and no host-side write can change that.
+// The CPU's own interrupt flag cell (`interrupt_flags` in the ELF, at the
+// address the address file publishes), OR-ed over every 65536th step of a
+// run and over the setup spin, so a run's summary can say whether the
+// firmware's flag cell ever moved.
 static unsigned cpu_flag_seen;
 
-// The model pumps the firmware's decoder once per driver event (its
-// oscillator-driven ADC raises the ready flag about three times per waveform
-// sample), so the waveform is advanced one sample every event and reaches the
-// demodulator one for one. consumed records, after the handler runs, whether
-// host_sample() actually read this event's park; it only drives the diagnostic
-// now that the advance is unconditional.
+// The waveform is advanced one sample every event and reaches the demodulator
+// one for one. consumed records, after the handler runs, whether host_sample()
+// actually read this event's park; it only drives the diagnostic now that the
+// advance is unconditional.
 static bool consumed = true; // this event's park was read, for the diagnostic
 
 static void report_and_exit(int status);
@@ -450,14 +450,15 @@ static void exchange(void)
     // with the select armed and the global interrupt set; a host-side INTCTRL
     // toggle after the raise does not re-answer it either. The write below
     // therefore performs the handler's job: it raises `sample_ready`, the
-    // signal the handler would pass on. `interrupt_flags` sits 13 bytes below
-    // the host link in this link's layout (avr-nm; lemta-findings.md), and the
-    // firmware's wait loop polls the byte every iteration, so the write lands
-    // within a few steps. An earlier version of this comment claimed host
-    // writes to `interrupt_flags` were not answered; that measurement aimed at
-    // the linker's full 0x800000 offset, which the model refuses. The physical
-    // address is answered; see lemta-findings.md.
-    write_byte(host_base - 13, (uint8_t) (read_byte(host_base - 13) | 1));
+    // signal the handler would pass on. The flag cell's address comes from
+    // the address file, so the raise lands on it at whatever distance the
+    // link placed it; an earlier version hardcoded thirteen bytes below the
+    // host link and broke whenever the link's balance of .data and .bss
+    // moved the two symbols apart. An earlier version of this comment
+    // claimed host writes to `interrupt_flags` were not answered; that
+    // measurement aimed at the linker's full 0x800000 offset, which the
+    // model refuses. The physical address is answered; see lemta-findings.md.
+    write_byte(flags_base, (uint8_t) (read_byte(flags_base) | 1));
 
     // Step until the decoder has consumed: each host_sample() read (reads
     // advancing) means the parked waveform sample was taken, so park the next
@@ -492,7 +493,7 @@ static void exchange(void)
         // the handler fires at all, and what the interrupt cells look like while
         // the driver waits.
         if (spent % 65536u == 0) {
-            cpu_flag_seen |= (unsigned) read_byte(host_base - 1);
+            cpu_flag_seen |= (unsigned) read_byte(flags_base);
             if (getenv("TYNSELSTEP") != NULL) {
                 unsigned long where = 0;
 
@@ -500,7 +501,7 @@ static void exchange(void)
                 fprintf(stderr, "STEP ev %u spent %u pc %lu pumps %u flags 0x%02x cpu 0x%02x ever 0x%02x isr 0x%02x stconv 0x%02x\n",
                         samples_in, spent, where, (unsigned) read_word(HOST_FIELD(reads)),
                         (unsigned) read_byte(TYNSEL_ADC0_ADDRESS + TYNSEL_ADC0_INTFLAGS_OFFSET),
-                        (unsigned) read_byte(host_base - 1),
+                        (unsigned) read_byte(flags_base),
                         (unsigned) (cpu_flag_seen & 0xffu),
                         (unsigned) read_byte(TYNSEL_ADC0_ADDRESS + TYNSEL_ADC0_INTCTRL_OFFSET),
                         (unsigned) read_byte(TYNSEL_ADC0_ADDRESS + TYNSEL_ADC0_COMMAND_OFFSET));
@@ -524,6 +525,28 @@ static void exchange(void)
                         " locked %d off %d bit %u\n",
                 samples_in, (int) pending_sample, (int) back, (int) saw, (int) consumed,
                 (tr >> 15) & 1, (tr >> 8) & 0x7f, (unsigned) (tr & 0xff));
+    }
+
+    // The raw decode-state bytes after each of the first few events, for the
+    // field-by-field comparison against listen over the same waveform. The
+    // address and size come from the environment because where the state sits
+    // in RAM is a fact of the link, not of the source (see the zeroing
+    // collision in lemta-findings.md), and the bytes are decoded host-side
+    // with the AVR layout's offsets, which differ from this program's own
+    // struct layout.
+    {
+        const char *sa = getenv("TYNSEL_STATE_ADDR");
+        const char *sz = getenv("TYNSEL_STATE_SIZE");
+        const char *un = getenv("TYNSEL_STATE_UNTIL");
+        if (sa != NULL && sz != NULL && un != NULL
+                && samples_in <= (unsigned long) strtoul(un, NULL, 0)) {
+            unsigned long base = strtoul(sa, NULL, 0);
+            unsigned long count = strtoul(sz, NULL, 0);
+            fprintf(stderr, "STATE ev %u raw:", samples_in);
+            for (unsigned long i = 0; i < count; i++)
+                fprintf(stderr, " %02lx", (unsigned long) read_byte(base + i));
+            fprintf(stderr, "\n");
+        }
     }
 
     // The decisive question for a demodulation that emits almost nothing is
@@ -622,8 +645,8 @@ static void await_setup(void)
             report_and_exit(EXIT_FAILURE);
         }
         pump_if_consumed();
-        if (host_base != 0 && spent % 200000u == 0)
-            cpu_flag_seen |= (unsigned) read_byte(host_base - 1);
+        if (flags_base != 0 && spent % 200000u == 0)
+            cpu_flag_seen |= (unsigned) read_byte(flags_base);
     }
 }
 
@@ -776,42 +799,81 @@ static void load_elf(FILE *elf)
     }
 }
 
-// The address avr-nm printed for the host link's struct, which the gate
-// passes in a file because only a link can say where the symbol landed.
-static void read_host_link_address(const char *path)
+// The addresses avr-nm printed for the host link's struct and for the
+// firmware's interrupt flag cell, which the gate passes in a file because
+// only a link can say where the symbols landed. Each line names the symbol
+// and its address. The driver needs both: the raise performs the handler's
+// job at the flag cell, and a hardcoded distance between the two symbols
+// broke whenever the link's balance of .data and .bss moved them.
+static void read_link_addresses(const char *path)
 {
     char line[256];
-    char *end;
-    unsigned long found;
+    bool have_host = false;
+    bool have_flags = false;
 
     FILE *found_file = fopen(path, "r");
     if (found_file == NULL) {
-        fprintf(stderr, "sim-lemta: cannot read the host link's address: %s\n", strerror(errno));
+        fprintf(stderr, "sim-lemta: cannot read the address file: %s\n", strerror(errno));
         report_and_exit(EXIT_FAILURE);
     }
-    if (fgets(line, (int) sizeof line, found_file) == NULL) {
-        fclose(found_file);
-        fprintf(stderr, "sim-lemta: the host link's address file is empty\n");
-        report_and_exit(EXIT_FAILURE);
-    }
-    found = strtoul(line, &end, 16);
-    while (*end == ' ' || *end == '\t' || *end == '\n' || *end == '\r')
-        end++;
-    if (end == line || (*end != '\0' && *end < 'A')) {
-        fclose(found_file);
-        fprintf(stderr, "sim-lemta: %s is not an address avr-nm printed\n", path);
-        report_and_exit(EXIT_FAILURE);
+    while (fgets(line, (int) sizeof line, found_file) != NULL) {
+        char *name = line;
+        char *end;
+        char *tail;
+        unsigned long found;
+
+        while (*name == ' ' || *name == '\t')
+            name++;
+        if (*name == '\0' || *name == '\n' || *name == '#')
+            continue;
+        end = name;
+        while (*end != '\0' && *end != ' ' && *end != '\t' && *end != '\n' && *end != '\r')
+            end++;
+        if (*end == '\0') {
+            // A bare address with no name is the older file's shape, and a
+            // bare address cannot say which of the two symbols it names.
+            fclose(found_file);
+            fprintf(stderr, "sim-lemta: %s is not in name-and-address form;"
+                            " rebuild build/sim/sim-lemta.addr\n", path);
+            report_and_exit(EXIT_FAILURE);
+        }
+        *end++ = '\0';
+        while (*end == ' ' || *end == '\t')
+            end++;
+        found = strtoul(end, &tail, 16);
+        while (*tail == ' ' || *tail == '\t' || *tail == '\n' || *tail == '\r')
+            tail++;
+        if (tail == end || *tail != '\0') {
+            fclose(found_file);
+            fprintf(stderr, "sim-lemta: %s names %s with something that is not an address\n",
+                    path, name);
+            report_and_exit(EXIT_FAILURE);
+        }
+        // The symbols' addresses carry the data space's fiction, which the
+        // RAM's own numbering does not: it comes off here, the way the
+        // section table's addresses come off on their way into the RAM.
+        if (found < TYNSEL_DATA_FICTION) {
+            fclose(found_file);
+            fprintf(stderr, "sim-lemta: %s's address %lx is outside the RAM\n", name, found);
+            report_and_exit(EXIT_FAILURE);
+        }
+        if (strcmp(name, "tynsel_sim_host") == 0) {
+            host_base = found - TYNSEL_DATA_FICTION;
+            have_host = true;
+        } else if (strcmp(name, "interrupt_flags") == 0) {
+            flags_base = found - TYNSEL_DATA_FICTION;
+            have_flags = true;
+        }
+        // A line naming any other symbol is ignored: the file may carry more
+        // than the driver reads.
     }
     fclose(found_file);
 
-    // The symbol's address carries the data space's fiction, which the
-    // RAM's own numbering does not: it comes off here, the way the section
-    // table's addresses come off on their way into the RAM.
-    if (found < TYNSEL_DATA_FICTION) {
-        fprintf(stderr, "sim-lemta: the host link's address %lx is outside the RAM\n", found);
+    if (! have_host || ! have_flags) {
+        fprintf(stderr, "sim-lemta: %s is missing %s; rebuild build/sim/sim-lemta.addr\n",
+                path, have_host ? "interrupt_flags" : "tynsel_sim_host");
         report_and_exit(EXIT_FAILURE);
     }
-    host_base = found - TYNSEL_DATA_FICTION;
 }
 
 // Diagnostic (opt-in via TYNSELCOEFF=<flash-numbered address>): what the model
@@ -1061,7 +1123,7 @@ int main(int argc, char **argv)
         report_and_exit(EXIT_FAILURE);
     }
 
-    read_host_link_address(address_path);
+    read_link_addresses(address_path);
     load_elf(elf);
     fclose(elf);
 

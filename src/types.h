@@ -36,8 +36,18 @@
 
 #define SIZED(Bits) TYPE(int, Bits, _t)
 
-// Specifying the width of some enums avoids `-Wlto-type-mismatch`.
+// Specifying the width of `enum channel` avoids `-Wlto-type-mismatch` under
+// the firmware's `make WERROR=1` with avr-gcc 15.3, which is why it carries
+// one. The width is C++ syntax that only some C compilers accept as an
+// extension: clang and GCC 15 and newer do, while older GCC, the gate
+// container's 12.5 among them, refuses to parse it. Everyone else gets the
+// plain enum; within one link every translation unit takes the same branch,
+// so the LTO view of the type stays uniform.
+#if defined(__cplusplus) || defined(__clang__) || (defined(__GNUC__) && __GNUC__ >= 15)
 enum channel : unsigned char { CHAN_ZERO, CHAN_ONE, CHAN_max };
+#else
+enum channel { CHAN_ZERO, CHAN_ONE, CHAN_max };
+#endif
 enum bit { BIT_ZERO, BIT_ONE, BIT_max };
 enum parity { PARITY_SPACE, PARITY_MARK, PARITY_EVEN, PARITY_ODD };
 
