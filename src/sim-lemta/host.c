@@ -181,11 +181,20 @@ int host_sample(int16_t *sample)
     // holding whatever the last firing put in it.
     *sample = tynsel_sim_host.sample;
 
-    if (tynsel_sim_host.reads == tynsel_sim_host.parks)
+    // The handshake diagnostic (the driver's TYNSEL_HANDSHAKE): the counts as
+    // this call saw them, before the decision, so a declined firing and a
+    // mis-propagated return value tell apart on the driver's log.
+    tynsel_sim_host.diag_reads = tynsel_sim_host.reads;
+    tynsel_sim_host.diag_parks = tynsel_sim_host.parks;
+
+    if (tynsel_sim_host.reads == tynsel_sim_host.parks) {
+        tynsel_sim_host.diag_ret = 0;
         return 0;
+    }
 
     tynsel_sim_host.echo = *sample;
     tynsel_sim_host.reads++;
+    tynsel_sim_host.diag_ret = 1;
     return 1;
 }
 
@@ -204,5 +213,13 @@ void host_trace(bool locked, int off, unsigned int bit, int mod, unsigned int pw
     tynsel_sim_host.mod = (int16_t) mod;
     tynsel_sim_host.trace = (int16_t) ((locked << 15) |
         ((off & 0x7f) << 8) | (bit & 0xff));
+}
+
+// The handshake diagnostic's other half: the caller's own view of the decision
+// host_sample returned, which is what tells a mis-propagated return value from
+// a decline the handshake legitimately made.
+void host_diag_wp(int worth_pumping)
+{
+    tynsel_sim_host.diag_wp = worth_pumping ? 1 : 0;
 }
 #endif

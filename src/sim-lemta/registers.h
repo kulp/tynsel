@@ -138,6 +138,15 @@ struct tynsel_sim_host {
     uint16_t out_len;                       // bytes waiting for the host
     uint16_t out_overflow;                  // bytes dropped for want of room
     uint8_t out_buf[TYNSEL_HOST_BUFFER_BYTES];
+    // The handshake diagnostic the TYNSEL_HANDSHAKE run reads back: what the
+    // firmware's host_sample saw before it decided, what it returned, and what
+    // the caller made of that return. At the struct's tail, the end nearest the
+    // firmware's stack, so a stack excursion that scribbled on the mailbox would
+    // corrupt these too -- which is the measurement, not a defect.
+    int16_t diag_reads;                     // reads as host_sample saw it, pre-call
+    int16_t diag_parks;                     // parks as host_sample saw it, pre-call
+    int16_t diag_ret;                       // host_sample's return value
+    int16_t diag_wp;                        // the caller's worth_pumping
 };
 
 // The data fiction the ELF links the RAM above: the same subtraction the

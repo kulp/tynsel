@@ -98,7 +98,7 @@ remote() { $LEMTA_SSH $LEMTA_TARGET "$*"; }
 write_gate_env() {
   local var
   : > "$TYNSEL_ENV"
-  for var in GATE_TRIM_BITS GATE_TEXT GATE_SCRATCH_ROOT TYNSELMOD TYNSELSTATE TYNSELCOEFF; do
+  for var in GATE_TRIM_BITS GATE_TEXT GATE_SCRATCH_ROOT TYNSELMOD TYNSELSTATE TYNSELCOEFF TYNSEL_HANDSHAKE; do
     if [ -n "${!var:-}" ]; then
       printf '%s=%s\n' "$var" "'${!var}'" >> "$TYNSEL_ENV"
     fi

@@ -277,6 +277,9 @@ _Noreturn static void run(BYTE_STATE *bs, DECODE_STATE *ds)
         // the return value is what keeps one measurement from being
         // demodulated twice, which stretches the waveform.
         worth_pumping = host_sample(&audio_in) != 0;
+        // The handshake diagnostic (the driver's TYNSEL_HANDSHAKE): record the
+        // caller's own view of the decision before the pump is gated on it.
+        host_diag_wp(worth_pumping);
 #else
         audio_in = (DECODE_DATA_TYPE) ADC0.RES;
 #endif

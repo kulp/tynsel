@@ -164,6 +164,31 @@ test-sim-lemta-aws-fast:
 
 .PHONY: test-sim-lemta-aws test-sim-lemta-aws-fast
 
+# The slow tier with the model gate on an x86-64 instance instead of the local
+# container: the fast host suite runs first as usual, then the trimmed gate
+# runs where the library executes natively -- about a quarter of a second a
+# waveform sample all-in on the m6i.large the measured runs used, against 1.59
+# under emulation -- so the tier that costs hours locally costs about half an
+# hour there. An instance the caller already has is reused through
+# LEMTA_INSTANCE; CREATE_LEMTA_INSTANCE=1 launches one through
+# scripts/aws-sim-lemta-up.sh and evals its export line; with neither knob set
+# the tier says skip rather than fail, the way the model's other optional
+# gates do. A launched instance stays up for reuse and bills by the hour until
+# its owner terminates it; nothing in the tree does that for them.
+.PHONY: test-slow-aws
+test-slow-aws: test
+	@if [ -n "$$LEMTA_INSTANCE" ]; then \
+		echo "reusing instance $$LEMTA_INSTANCE"; \
+		GATE_TRIM_BITS=20 ./scripts/aws-sim-lemta.sh; \
+	elif [ "$$CREATE_LEMTA_INSTANCE" = "1" ]; then \
+		lemta_up=$$(./scripts/aws-sim-lemta-up.sh) && \
+		eval "$$lemta_up" && \
+		echo "launched instance $$LEMTA_INSTANCE for the gate" && \
+		GATE_TRIM_BITS=20 ./scripts/aws-sim-lemta.sh; \
+	else \
+		echo "skip: test-slow-aws needs LEMTA_INSTANCE naming a running instance, or CREATE_LEMTA_INSTANCE=1 to launch one" >&2; \
+	fi
+
 # The simulator compiles src/avr-top.c against the stand-in headers in src/sim,
 # so the embedded sources are compiled and run on a host that has no AVR toolchain.
 # -Dmain= lets src/sim/top.c own main() and call the firmware's.

@@ -49,6 +49,13 @@ void host_write(char byte);
 // measurement twice stretches the waveform.
 int host_sample(int16_t *sample);
 
+// The handshake diagnostic's declaration side: the caller records its own view
+// of host_sample()'s decision into the host struct's RAM, so the driver can
+// tell a mis-propagated return value from a decline the handshake legitimately
+// made. Only the lemta build's host end defines it, hence the guard, the same
+// reason host_trace() carries one.
+void host_diag_wp(int worth_pumping);
+
 // Diagnostic for the lemta demodulation direction: the firmware reports the
 // demodulator's own lock/countdown/bit state into the host struct's RAM so
 // the driver, which parks the waveform but cannot see inside the decoder,

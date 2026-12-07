@@ -342,10 +342,23 @@ static bool next_sample(int16_t *sample)
 static uint16_t reads_seen;
 static uint16_t parks_made;   // samples offered, the count host_sample() compares
 static int16_t pending_sample; // the waveform sample parked for the next pump
+static int16_t last_pending;   // the sample the previous pump parked, the value
+                               // this event's firing should consume
+static int16_t hs_expect;      // what this event's firing should consume, for the log
+static bool handshake_on;      // TYNSEL_HANDSHAKE: the dense handshake log
+static uint16_t hs_last_reads; // the last reads value the trajectory logged
 
 static void pump_if_consumed(void)
 {
     uint16_t reading = read_word(HOST_FIELD(reads));
+
+    // The trajectory (TYNSEL_HANDSHAKE): every value the reads cell takes, in
+    // the event it was seen, so a transient or a bogus read shows as the step
+    // it appeared on rather than as a surprise at the end of an event.
+    if (handshake_on && reading != hs_last_reads) {
+        hs_last_reads = reading;
+        fprintf(stderr, "HS traj ev %u reads %u\n", samples_in, (unsigned) reading);
+    }
 
     if (reading == reads_seen)
         return;
@@ -355,6 +368,8 @@ static void pump_if_consumed(void)
         return;
     }
     consumed = true;
+    hs_expect = last_pending;
+    last_pending = pending_sample;
     write_word(HOST_FIELD(sample), (uint16_t) pending_sample);
     // The sample has to be in its cell before the count says a sample is waiting,
     // or a firing between the two writes would demodulate the previous one twice.
@@ -586,6 +601,23 @@ static void exchange(void)
         fprintf(stderr, "MOD %d %u %u wave %d pumps %u fa %d fb %d\n",
                 (int) m, (unsigned) pa, (unsigned) pb, (int) pending_sample, (unsigned) pumps,
                 (int) fa, (int) fb);
+    }
+
+    // The handshake diagnostic (TYNSEL_HANDSHAKE): one line per event with the
+    // whole consume side: what the firmware consumed (echo) against what the
+    // handshake said it should consume, the counts as host_sample saw them,
+    // its return, the caller's decision, and both park counters.
+    if (handshake_on) {
+        int16_t ech = (int16_t) read_word(HOST_FIELD(echo));
+        int16_t dr = (int16_t) read_word(HOST_FIELD(diag_reads));
+        int16_t dp = (int16_t) read_word(HOST_FIELD(diag_parks));
+        int16_t dre = (int16_t) read_word(HOST_FIELD(diag_ret));
+        int16_t dwp = (int16_t) read_word(HOST_FIELD(diag_wp));
+        fprintf(stderr,
+                "HS ev %u consumed %d expect %d echo %d dreads %d dparks %d dret %d dwp %d parks %u fa %d fb %d\n",
+                samples_in, (int) consumed, (int) hs_expect, (int) ech,
+                (int) dr, (int) dp, (int) dre, (int) dwp, (unsigned) parks_made,
+                (int) read_word(HOST_FIELD(filt_a)), (int) read_word(HOST_FIELD(filt_b)));
     }
 
     // The firmware modulated on its way to parking, so the waveform value
@@ -1042,6 +1074,10 @@ int main(int argc, char **argv)
         usage(argv[0]);
         exit(EXIT_FAILURE);
     }
+
+    // The handshake diagnostic's switch, read once here so the event loop's
+    // per-step path only tests a bool.
+    handshake_on = getenv("TYNSEL_HANDSHAKE") != NULL;
     elf_path = argv[optind];
 
     if (audio_in_path != NULL && (audio_in = fopen(audio_in_path, "rb")) == NULL) {
@@ -1162,6 +1198,7 @@ int main(int argc, char **argv)
     reads_seen = read_word(HOST_FIELD(reads));
     if (next_sample(&pending_sample)) {
         write_word(HOST_FIELD(sample), (uint16_t) pending_sample);
+        last_pending = pending_sample; // the seed is what the first firing consumes
         // Count the seed sample as parked so the gate opens: the first firing
         // after this point finds reads != parks and consumes it. The spin's
         // firings already ran with reads == parks == 0, so startup consumed
