@@ -347,6 +347,7 @@ static int16_t last_pending;   // the sample the previous pump parked, the value
 static int16_t hs_expect;      // what this event's firing should consume, for the log
 static bool handshake_on;      // TYNSEL_HANDSHAKE: the dense handshake log
 static uint16_t hs_last_reads; // the last reads value the trajectory logged
+static uint16_t hs_last_glitch; // the last backward reading the glitch log named
 
 static void pump_if_consumed(void)
 {
@@ -360,8 +361,29 @@ static void pump_if_consumed(void)
         fprintf(stderr, "HS traj ev %u reads %u\n", samples_in, (unsigned) reading);
     }
 
-    if (reading == reads_seen)
+    // The consume gate: the handshake advances reads by one per consume, and
+    // the model's visibility window around the counter's low-byte wrap hands a
+    // reader a stale or torn cell -- always behind, never ahead (the findings
+    // record the instrumented run that measured it: the driver reads true-256
+    // at each wrap, and the following firing sees the mailbox one update
+    // behind). A reading that steps backward from the last-seen value is that
+    // window, not a consume: ignore it and keep stepping until the cell
+    // settles at the next value, so the event ends on a firing that has
+    // actually finished and the park stays paired with the sample the firmware
+    // takes. Two adjacent reads agreeing would not do it -- the window
+    // outlasted a full event's worth of polls at each wrap -- so the gate is
+    // the protocol's own invariant: forward, or no action.
+    uint16_t dist = (uint16_t) (reading - reads_seen);
+    if (dist == 0)
         return;
+    if (dist >= 32768u) {
+        if (handshake_on && reading != hs_last_glitch) {
+            hs_last_glitch = reading;
+            fprintf(stderr, "HS glitch ev %u reads %u seen %u\n",
+                    samples_in, (unsigned) reading, (unsigned) reads_seen);
+        }
+        return;
+    }
     reads_seen = reading;
     if (! next_sample(&pending_sample)) {
         stopped = true; // the recorded audio ended, so the run ends with it

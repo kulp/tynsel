@@ -170,21 +170,33 @@ test-sim-lemta-aws-fast:
 # waveform sample all-in on the m6i.large the measured runs used, against 1.59
 # under emulation -- so the tier that costs hours locally costs about half an
 # hour there. An instance the caller already has is reused through
-# LEMTA_INSTANCE; CREATE_LEMTA_INSTANCE=1 launches one through
-# scripts/aws-sim-lemta-up.sh and evals its export line; with neither knob set
-# the tier says skip rather than fail, the way the model's other optional
-# gates do. A launched instance stays up for reuse and bills by the hour until
-# its owner terminates it; nothing in the tree does that for them.
+# LEMTA_INSTANCE, and nothing in the tree ever terminates it.
+# CREATE_LEMTA_INSTANCE=1 launches one through scripts/aws-sim-lemta-up.sh
+# and evals its export line; an instance this target launched is terminated
+# after the gate unless LEMTA_TEARDOWN=0 keeps it, so a failed or abandoned
+# run stops billing by itself, and the up script terminates one itself when
+# its own bring-up fails after the launch. LEMTA_LAUNCH_MODE=spot asks for
+# Spot instances that terminate on interruption, with a type fallback list
+# (LEMTA_INSTANCE_TYPES); scripts/aws-sim-lemta-down.sh terminates a tagged
+# instance on demand. With neither knob set the tier says skip rather than
+# fail, the way the model's other optional gates do.
 .PHONY: test-slow-aws
 test-slow-aws: test
 	@if [ -n "$$LEMTA_INSTANCE" ]; then \
 		echo "reusing instance $$LEMTA_INSTANCE"; \
 		GATE_TRIM_BITS=20 ./scripts/aws-sim-lemta.sh; \
 	elif [ "$$CREATE_LEMTA_INSTANCE" = "1" ]; then \
-		lemta_up=$$(./scripts/aws-sim-lemta-up.sh) && \
-		eval "$$lemta_up" && \
-		echo "launched instance $$LEMTA_INSTANCE for the gate" && \
+		lemta_up=$$(./scripts/aws-sim-lemta-up.sh); \
+		up_rc=$$?; \
+		if [ $$up_rc -ne 0 ]; then exit $$up_rc; fi; \
+		eval "$$lemta_up"; \
+		echo "launched instance $$LEMTA_INSTANCE for the gate"; \
 		GATE_TRIM_BITS=20 ./scripts/aws-sim-lemta.sh; \
+		gate_rc=$$?; \
+		if [ "$$LEMTA_TEARDOWN" != "0" ]; then \
+			./scripts/aws-sim-lemta-down.sh; \
+		fi; \
+		exit $$gate_rc; \
 	else \
 		echo "skip: test-slow-aws needs LEMTA_INSTANCE naming a running instance, or CREATE_LEMTA_INSTANCE=1 to launch one" >&2; \
 	fi

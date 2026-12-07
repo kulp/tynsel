@@ -20,11 +20,26 @@
 # Credentials and region come from the ambient AWS environment, the way
 # scripts/aws-sim-lemta.sh takes them. Overrides: LEMTA_SUBNET, LEMTA_VPC,
 # LEMTA_INSTANCE_TYPE (default m6i.large, the type the measured runs of
-# 2026-12-06 used), LEMTA_SG_NAME, LEMTA_KEY_NAME, LEMTA_KEY_FILE, LEMTA_LIB,
-# LEMTA_AMI_ID, LEMTA_WORK, LEMTA_TIMEOUT.
+# 2026-12-06 used), LEMTA_INSTANCE_TYPES (a fallback list, tried in order,
+# the harness's own shape), LEMTA_LAUNCH_MODE (ondemand or spot; spot asks
+# for spot instances that terminate on interruption),
+# LEMTA_SPOT_MAX_PRICE (an optional ceiling; omitting it caps at the on-demand
+# price, so only capacity ever interrupts a spot instance), LEMTA_SG_NAME,
+# LEMTA_KEY_NAME, LEMTA_KEY_FILE, LEMTA_LIB, LEMTA_AMI_ID, LEMTA_WORK,
+# LEMTA_TIMEOUT.
+#
+# Teardown: an instance this script launched is terminated automatically if
+# the bring-up fails afterwards, unless LEMTA_TEARDOWN=0 keeps it; a
+# successful launch hands the instance to the caller, and
+# scripts/aws-sim-lemta-down.sh -- or the Makefile's test-slow-aws target,
+# by default -- ends it when the run is done.
 set -euo pipefail
 
 : "${LEMTA_INSTANCE_TYPE:=m6i.large}"
+: "${LEMTA_INSTANCE_TYPES:=}"
+: "${LEMTA_LAUNCH_MODE:=ondemand}"
+: "${LEMTA_SPOT_MAX_PRICE:=}"
+: "${LEMTA_TEARDOWN:=1}"
 : "${LEMTA_SG_NAME:=lemta-ssh}"
 : "${LEMTA_KEY_NAME:=lemta-aws}"
 : "${LEMTA_KEY_FILE:=$HOME/.ssh/$LEMTA_KEY_NAME}"
@@ -36,8 +51,28 @@ set -euo pipefail
 : "${LEMTA_WORK:=/var/tmp/lemta}"
 : "${LEMTA_TIMEOUT:=240}"
 
+case "$LEMTA_LAUNCH_MODE" in
+  ondemand|spot) ;;
+  *) echo "bad: LEMTA_LAUNCH_MODE is '$LEMTA_LAUNCH_MODE'; it is ondemand or spot" >&2; exit 1 ;;
+esac
+
+here_dir=$(cd "$(dirname "$0")" && pwd)
 err=$(mktemp)
-trap 'rm -f "$err"' EXIT
+launched=
+
+# One exit path for every failure after a launch: the temp file goes, and an
+# instance this script launched does not keep billing on a bring-up that
+# died, unless LEMTA_TEARDOWN=0 says the caller wants to see it.
+finish() {
+  local rc=$?
+  trap - EXIT
+  rm -f "$err"
+  if [ -n "$launched" ] && [ "$rc" -ne 0 ] && [ "$LEMTA_TEARDOWN" != "0" ]; then
+    echo "bring-up failed after launch; terminating $launched (LEMTA_TEARDOWN=0 keeps it)" >&2
+    LEMTA_INSTANCE="$launched" "$here_dir/aws-sim-lemta-down.sh" >&2 || true
+  fi
+}
+trap finish EXIT
 
 # The AMI: the harness's SSM parameter names the newest x86-64 Amazon Linux
 # 2023 image, and some aws-cli builds have no AMI resolver of their own.
@@ -131,20 +166,56 @@ if ! aws ec2 describe-key-pairs --key-names "$LEMTA_KEY_NAME" >/dev/null 2>&1; t
 fi
 
 # One x86-64 instance: the library is Linux x86-64 code, and an ARM host
-# would put emulation back, which is the whole thing this tier avoids.
-id=$(aws ec2 run-instances \
-  --image-id "$LEMTA_AMI_ID" \
-  --instance-type "$LEMTA_INSTANCE_TYPE" \
-  --key-name "$LEMTA_KEY_NAME" \
-  --subnet-id "$LEMTA_SUBNET" --associate-public-ip-address \
-  --security-group-ids "$sg_id" \
-  --count 1 \
-  --block-device-mappings "DeviceName=/dev/sda1,Ebs={VolumeSize=40,VolumeType=gp3,Encrypted=true}" \
-  --metadata-options "HttpEndpoint=enabled,HttpTokens=required" \
-  --tag-specifications "ResourceType=instance,Tags=[{Key=lemta,Value=1},{Key=Name,Value=tynsel-gate-$(date +%Y%m%d)}]" \
-  --query 'Instances[0].InstanceId' --output text)
-echo "launched $id ($LEMTA_INSTANCE_TYPE) in $LEMTA_SUBNET" >&2
-echo "$id" > /dev/stderr
+# would put emulation back, which is the whole thing this tier avoids. The
+# types are tried in order -- a rejected or unfillable launch allocates
+# nothing, which is the harness's own shape, and the list earns its keep in
+# spot mode, where one type in one availability zone is often empty. The spot
+# options go through the launch itself rather than a spot-instance request:
+# terminate on interruption, and the on-demand price as the default ceiling,
+# so only capacity ever reclaims one.
+types=${LEMTA_INSTANCE_TYPES:-$LEMTA_INSTANCE_TYPE}
+case "$LEMTA_LAUNCH_MODE" in
+  spot)
+    spot_ceiling=
+    if [ -n "$LEMTA_SPOT_MAX_PRICE" ]; then
+      spot_ceiling="MaxPrice=$LEMTA_SPOT_MAX_PRICE,"
+    fi
+    spot_opts="MarketType=spot,SpotOptions={${spot_ceiling}InstanceInterruptionBehavior=terminate}"
+    # shellcheck disable=SC2086 -- the option string carries no spaces, and
+    # the empty on-demand case must contribute no words at all, so it expands
+    # unquoted on purpose.
+    market_arg="--instance-market-options $spot_opts"
+    ;;
+  *)
+    market_arg=
+    ;;
+esac
+id=
+chosen=
+for t in $types; do
+  if id=$(aws ec2 run-instances \
+    --image-id "$LEMTA_AMI_ID" \
+    --instance-type "$t" \
+    --key-name "$LEMTA_KEY_NAME" \
+    --subnet-id "$LEMTA_SUBNET" --associate-public-ip-address \
+    --security-group-ids "$sg_id" \
+    --count 1 \
+    --block-device-mappings "DeviceName=/dev/sda1,Ebs={VolumeSize=40,VolumeType=gp3,Encrypted=true}" \
+    --metadata-options "HttpEndpoint=enabled,HttpTokens=required" \
+    --tag-specifications "ResourceType=instance,Tags=[{Key=lemta,Value=1},{Key=Name,Value=tynsel-gate-$(date +%Y%m%d)}]" \
+    --query 'Instances[0].InstanceId' --output text $market_arg 2>"$err"); then
+    chosen=$t
+    echo "launched $id ($t, $LEMTA_LAUNCH_MODE) in $LEMTA_SUBNET" >&2
+    break
+  fi
+  echo "  $t refused: $(head -1 "$err")" >&2
+  id=
+done
+if [ -z "$id" ]; then
+  echo "no type in [$types] launches into $LEMTA_SUBNET in $LEMTA_LAUNCH_MODE mode" >&2
+  exit 1
+fi
+launched=$id
 timeout 300 aws ec2 wait instance-running --instance-ids "$id"
 
 # The public address is what the transport connects to, and on an instance
