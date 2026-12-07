@@ -386,34 +386,34 @@ static void capture_modulation(void)
     modulation_written++;
 }
 
-// One measurement, end to end: hand the next audio sample to the ADC's result
-// register, raise the event the way the model's own conversion landing raises
-// it, and run until the handler has taken it. The model's CPU consults the
-// interrupt cells as it runs, so a raised flag is the whole signal; the
-// handler's own return clears it, and a flag that will not clear within the
-// cap means nothing answered it. The waveform no longer rides the result
-// register, whose high byte the model answers with a conversion of its own:
-// pump_if_consumed parks the whole signed sample in the host struct's RAM,
-// advancing it in the order the firmware's decoder reads it.
+// One measurement, end to end: raise the event, and run until the decoder has
+// consumed the parked sample. The model's CPU consults the interrupt cells as
+// it runs, so a raised flag is the whole signal; the handler's RES read clears
+// the flag cell the first time, and the host raises the firmware's own
+// `sample_ready` byte in the handler's place thereafter. A run that never
+// reaches a consume within the cap means the chain broke, and the cap names
+// it. The waveform does not ride the result register, whose high byte the
+// model answers with a conversion of its own: pump_if_consumed parks the whole
+// signed sample in the host struct's RAM, advancing it in the order the
+// firmware's decoder reads it.
 static void exchange(void)
 {
-    // The waveform has to advance one sample per decoder pump. The model's
-    // oscillator-driven ADC raises the ready flag (and the firmware pumps the
-    // decoder through host_sample) several times per waveform sample, and the
-    // pump that consumes a park does NOT always land in the step window of the
-    // event that parked it: the CPU returns from the interrupt handler into the
-    // firmware's main loop, which is where host_sample() runs. So this event
-    // raises the flag and steps until the handler clears it; every time host_sample
-    // reads (reads advances), the loop parks the NEXT waveform sample so the
+    // The waveform has to advance one sample per decoder pump. The firmware
+    // pumps the decoder through host_sample, and the pump that consumes a park
+    // does NOT always land in the step window of the event that parked it: the
+    // CPU returns from the interrupt handler into the firmware's main loop,
+    // which is where host_sample() runs. So this event raises the flag and
+    // steps until the decoder has consumed; every time host_sample reads
+    // (reads advances), the loop parks the NEXT waveform sample so the
     // following pump gets a fresh one, and never overwrites a parked sample
-    // before its pump has read it. The firings inside await_setup read the cell
-    // with the two counts equal, so they consume nothing, and main parks the
-    // first sample and seeds the counter after that spin (see main). Gating
-    // the advance on the flag clearing let each
-    // waveform value reach three pumps (the modulation came in stretched, a bit
-    // every ~27 waveform samples); advancing at the top of every event let the
-    // driver overwrite the park before its lagged pump read it (the demodulator
-    // saw the wrong value).
+    // before its pump has read it. The firings inside await_setup read the
+    // cell with the two counts equal, so they consume nothing, and main parks
+    // the first sample and seeds the counter after that spin (see main).
+    // Gating the advance on the flag clearing let each waveform value reach
+    // three pumps (the modulation came in stretched, a bit every ~27 waveform
+    // samples); advancing at the top of every event let the driver overwrite
+    // the park before its lagged pump read it (the demodulator saw the wrong
+    // value).
     samples_in++;
 
     // The datasheet's rule that a disabled ADC raises nothing: a firmware
@@ -425,40 +425,46 @@ static void exchange(void)
         report_and_exit(EXIT_FAILURE);
     }
 
-    // The event trigger is the readiness flag, raised by hand. That is how the
-    // waveform ever moves: the model's own oscillator-driven conversions set
-    // this flag in the cell the CPU consults, and those are the events on which
-    // the decoder pumps. The driver cannot start a conversion itself, either:
-    // a write to the command cell leaves it reading 0x00, so nothing converts
-    // and the firmware parks forever inside sleep_mode(). Nothing is written to
-    // the result cell: the part's description marks both result cells rw="R",
-    // so a CPU-side write is dropped, and a sweep over every mux channel, DAC
-    // waveform value, prescaler and accumulation mode found the conversion
-    // answering the CPU's read with 0x0000 whatever the DAC holds. The waveform
-    // reaches the decoder through the RAM park below instead, which is why the
-    // decoder demodulates what host_sample() hands it.
+    // The event trigger is the readiness flag, raised by hand. It is the only
+    // event source this build has: the model runs no conversion of its own
+    // (COMMAND reads 0x00 throughout, and a STCONV the driver writes is
+    // consumed but never lands -- lemta-findings.md records the measurement),
+    // so the raise below is what makes the handler fire and the decoder pump.
+    // Nothing is written to the result cell: the part's description marks both
+    // result cells rw="R", so a CPU-side write is dropped, and a sweep over
+    // every mux channel, DAC waveform value, prescaler and accumulation mode
+    // found the conversion answering the CPU's read with 0x0000 whatever the
+    // DAC holds. The waveform reaches the decoder through the RAM park below
+    // instead, which is why the decoder demodulates what host_sample() hands it.
     uint8_t flags;
 
     flags = read_byte(TYNSEL_ADC0_ADDRESS + TYNSEL_ADC0_INTFLAGS_OFFSET);
     write_byte(TYNSEL_ADC0_ADDRESS + TYNSEL_ADC0_INTFLAGS_OFFSET,
                (uint8_t) (flags | (1u << TYNSEL_ADC0_RESRDY_BIT)));
 
-    // Two host-side ways of triggering the handler were measured and both are
-    // dead in this build. Writing the CPU's own interrupt flag register (avr-nm
-    // puts `interrupt_flags` at 0x803f56 in this link, 13 bytes clear of the
-    // published `tynsel_sim_host` at 0x803f63, with the firmware's two RAM
-    // copies of the framing between them) is not answered at all, the cell reads
-    // zero, so only the model's own state may set it; and setting the interrupt
-    // select the datasheet makes a prerequisite for the handler firing leaves
-    // that register clear across a whole waveform, so the firmware's `flags->sample_ready`
-    // test never passes, sleep_mode() parks the CPU at pc 1260 and no pump ever
-    // lands. The driver therefore raises the datasheet's flag cell and takes the
-    // waveform from its RAM park, which is the most this gate can show about
-    // this build; see lemta-findings.md.
+    // The raise is answered once. The first, landing ahead of the firmware's
+    // own INTCTRL write and sei, fires the handler: it sets the firmware's
+    // `sample_ready` and acknowledges by reading the result register, which is
+    // what clears the flag cell -- writing the cell back does not clear it.
+    // Every raise after that sits in the cell unanswered while the CPU spins,
+    // with the select armed and the global interrupt set; a host-side INTCTRL
+    // toggle after the raise does not re-answer it either. The write below
+    // therefore performs the handler's job: it raises `sample_ready`, the
+    // signal the handler would pass on. `interrupt_flags` sits 13 bytes below
+    // the host link in this link's layout (avr-nm; lemta-findings.md), and the
+    // firmware's wait loop polls the byte every iteration, so the write lands
+    // within a few steps. An earlier version of this comment claimed host
+    // writes to `interrupt_flags` were not answered; that measurement aimed at
+    // the linker's full 0x800000 offset, which the model refuses. The physical
+    // address is answered; see lemta-findings.md.
+    write_byte(host_base - 13, (uint8_t) (read_byte(host_base - 13) | 1));
 
-    // Step until the handler has fired and cleared the flag. Each host_sample()
-    // read (reads advancing) means the parked waveform sample was consumed, so
-    // park the next one at that instant for the next pump to read.
+    // Step until the decoder has consumed: each host_sample() read (reads
+    // advancing) means the parked waveform sample was taken, so park the next
+    // one at that instant for the next pump to read. Exiting when the flag
+    // drops instead would leave the next event's raise pending across the
+    // handler's reti, and the model re-takes it at the first instruction
+    // boundary, starving the main loop of the instructions the consume needs.
     unsigned spent = 0;
 
     consumed = false;
@@ -467,8 +473,9 @@ static void exchange(void)
             fprintf(stderr, "sim-lemta: the model stopped running at event %u\n", samples_in);
             report_and_exit(EXIT_FAILURE);
         }
-        if (++spent > CYCLE_CAP) {
-            fprintf(stderr, "sim-lemta: no handler took the sample at event %u\n", samples_in);
+        if (++spent > (1u << 16)) {
+            fprintf(stderr, "sim-lemta: the firmware never consumed the sample"
+                            " at event %u\n", samples_in);
             report_and_exit(EXIT_FAILURE);
         }
         if (api.halt_reason(model)) {
@@ -502,8 +509,9 @@ static void exchange(void)
         pump_if_consumed();
         if (stopped)
             break;
-    } while ((read_byte(TYNSEL_ADC0_ADDRESS + TYNSEL_ADC0_INTFLAGS_OFFSET)
-              >> TYNSEL_ADC0_RESRDY_BIT) & 1);
+        if (consumed)
+            break;
+    } while (1);
 
     // Diagnostic, the first dozen events: the waveform handed over, the RAM
     // read back, what host_sample() returned (echo), whether this event's
@@ -672,6 +680,14 @@ static void load_elf(FILE *elf)
                 | ((uint32_t) segment[6] << 2 * CHAR_BIT) | ((uint32_t) segment[7] << 3 * CHAR_BIT);
         address = (uint32_t) segment[8] | ((uint32_t) segment[9] << CHAR_BIT)
                   | ((uint32_t) segment[0x0a] << 2 * CHAR_BIT) | ((uint32_t) segment[0x0b] << 3 * CHAR_BIT);
+        // The physical address is where the bytes live in the space the CPU
+        // fetches and reads them from. For the flash load it is the link-time
+        // address the section was placed at; for a read-only section the
+        // runtime address the firmware's image loads use carries the part's
+        // 0x8000 program-memory mapping on top of it, so the two differ and
+        // only the physical one is inside the flash the model answers for.
+        unsigned long phys = (uint32_t) segment[0x0c] | ((uint32_t) segment[0x0d] << CHAR_BIT)
+                           | ((uint32_t) segment[0x0e] << 2 * CHAR_BIT) | ((uint32_t) segment[0x0f] << 3 * CHAR_BIT);
         bytes = (uint32_t) segment[0x10] | ((uint32_t) segment[0x11] << CHAR_BIT)
                 | ((uint32_t) segment[0x12] << 2 * CHAR_BIT) | ((uint32_t) segment[0x13] << 3 * CHAR_BIT);
         room = (uint32_t) segment[0x14] | ((uint32_t) segment[0x15] << CHAR_BIT)
@@ -684,10 +700,12 @@ static void load_elf(FILE *elf)
 
         // The flash needs no fiction; the RAM counts from zero, the fiction
         // bit being the data space's claim on the address rather than part
-        // of the address the RAM answers to.
-        at = address;
-        if (at & TYNSEL_DATA_FICTION)
-            at &= ~TYNSEL_DATA_FICTION;
+        // of the address the RAM answers to. A flash load goes to its
+        // physical address, which is the one inside the flash the model
+        // answers for: the read-only section's runtime address carries the
+        // 0x8000 program-memory mapping and sits past the flash's end, while
+        // the physical address is the offset the section was linked at.
+        at = address & TYNSEL_DATA_FICTION ? address & ~TYNSEL_DATA_FICTION : phys;
 
         if (bytes != 0) {
             uint8_t *chunk;
@@ -1066,8 +1084,14 @@ int main(int argc, char **argv)
     await_setup();
 
     reads_seen = read_word(HOST_FIELD(reads));
-    if (next_sample(&pending_sample))
+    if (next_sample(&pending_sample)) {
         write_word(HOST_FIELD(sample), (uint16_t) pending_sample);
+        // Count the seed sample as parked so the gate opens: the first firing
+        // after this point finds reads != parks and consumes it. The spin's
+        // firings already ran with reads == parks == 0, so startup consumed
+        // nothing, and this is the one park the counts gate was waiting for.
+        write_word(HOST_FIELD(parks), (uint16_t) ++parks_made);
+    }
 
     offer_host_text();
 

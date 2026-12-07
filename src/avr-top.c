@@ -120,13 +120,18 @@ static volatile INTERRUPT_FLAGS interrupt_flags;
 static volatile INTERRUPT_FLAGS *flags = &interrupt_flags;
 
 #if defined(TYNSEL_SIM_LEMTA)
-// The pack's own model of this part keeps the ADC's result flag raised until
-// the handler clears it, which is what the datasheet asks of a handler: the
-// next measurement raises nothing while the last one is still acknowledged.
-// The plain simulator and the libsimavr path clear the datasheet's flag
-// themselves, because their stand-in peripherals have no flag of their own
-// to hold, so this expands to nothing there.
-#define TYNSEL_ADC0_RESULT_CLEARED() ADC0.INTFLAGS = 0
+// The pack's own model of this part raises the ADC's result flag and holds it
+// raised until the handler acknowledges the measurement, and the datasheet's
+// rule for that acknowledgment is the read of the result: reading ADC0.RES
+// clears RESRDY. The write to INTFLAGS this macro used to make left the flag
+// raised, so the handler re-fired without ever reaching the pump (the
+// interrupt storm the pc trace recorded). The model's own conversion answers
+// zero in the result and the waveform the decoder demodulates comes from
+// host_sample() instead, so the handler reads the result only to acknowledge
+// the flag and discards it. The plain simulator and the libsimavr path clear
+// the flag themselves, because their stand-in peripherals have no flag of
+// their own to hold, so this expands to nothing there.
+#define TYNSEL_ADC0_RESULT_CLEARED() do { volatile uint16_t acked = ADC0.RES; (void) acked; } while (0)
 #else
 #define TYNSEL_ADC0_RESULT_CLEARED() ((void) 0)
 #endif
@@ -240,8 +245,18 @@ _Noreturn static void run(BYTE_STATE *bs, DECODE_STATE *ds)
 
     while (true) {
         if (! flags->sample_ready) {
+#if defined(TYNSEL_SIM_LEMTA)
+            // The model does not wake the CPU from sleep to dispatch an
+            // interrupt: measured, a CPU parked at the sleep instruction
+            // never answers a raised flag, so every event after the first
+            // would die there. The sim build busy-waits on the flag instead.
+            // On the part this stays sleep_mode(), where an interrupt is a
+            // legal way to wake.
+            continue;
+#else
             sleep_mode();
             continue;
+#endif
         }
         flags->sample_ready = false;
 
