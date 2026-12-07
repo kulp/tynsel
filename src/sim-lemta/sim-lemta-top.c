@@ -725,6 +725,20 @@ static void load_elf(FILE *elf)
                             bytes, at);
                     report_and_exit(EXIT_FAILURE);
                 }
+                // The C startup copies the initialized data out of the
+                // flash at the address the section was linked at, before
+                // main runs. Without that copy the startup's copy loop is
+                // answered by unprogrammed flash, and it smears its answer
+                // over the RAM image loaded above: the measured result is
+                // an all-FF decode state and configuration, and a
+                // demodulator that decodes noise.
+                if ((phys & TYNSEL_DATA_FICTION) == 0
+                        && api.write_memory(core, phys, bytes, chunk,
+                                           TYNSEL_SEG_PROG) != (int) bytes) {
+                    fprintf(stderr, "sim-lemta: the model refused %u flash bytes at %lu\n",
+                            bytes, phys);
+                    report_and_exit(EXIT_FAILURE);
+                }
             } else if (api.write_memory(core, at, bytes, chunk,
                                         TYNSEL_SEG_PROG) != (int) bytes) {
                 fprintf(stderr, "sim-lemta: the model refused %u flash bytes at %lu\n",
