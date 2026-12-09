@@ -166,6 +166,8 @@ endif
 
 vpath %.c src
 
+.SECONDARY: build/host/gen.o build/host/listen.o
+
 build/host/gen: build/host/encode-16bit.o
 build/host/gen: build/host/encode-8bit.o
 build/host/gen: build/host/sine-16bit.o
