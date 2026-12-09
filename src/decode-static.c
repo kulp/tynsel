@@ -24,9 +24,14 @@
 
 DECODE_STATE *CAT(decode_state_init,DECODE_BITS)()
 {
-    static DECODE_STATE state = {
-        .dec = { .off = -1, .last = THRESHOLD },
-    };
+    // Zero-initialized storage carries no flash image, so the two fields
+    // that need values are assigned here instead of sitting in a static
+    // initializer that would store the whole struct in flash as a load
+    // image and copy it to RAM at startup.
+    static DECODE_STATE state;
+
+    state.dec.off = -1;
+    state.dec.last = THRESHOLD;
 
     return &state;
 }
