@@ -147,6 +147,8 @@ build/hw/%: private CPPFLAGS += -Isrc/platform/avr
 # Fall back to non-specific headers:
 CPPFLAGS += -idirafter src/platform/default
 
+.SECONDARY: build/hw/avr-top.o
+
 .SECONDEXPANSION:
 build/hw/avr-top: ENCODE_BITS = 8
 build/hw/avr-top: DECODE_BITS = 16
