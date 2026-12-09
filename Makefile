@@ -213,11 +213,15 @@ build/host/coeff.o build/hw/coeff.o: coeffs_8000_150_.h
 .SUFFIXES:
 
 build/host: ; mkdir -p $@
-build/host/%.o build/host/%.d: %.c | build/host
+# The dependency file beside each object is a side effect of -MMD, not a
+# target of its own: a compile aimed at a .d name writes a binary object
+# over the dependency file, and the include then reads it as a makefile of
+# NUL bytes. Name only the object.
+build/host/%.o: %.c | build/host
 	$(COMPILE.c) -o $@ $<
 
 build/hw: ; mkdir -p $@
-build/hw/%.o build/hw/%.d: %.c | build/hw
+build/hw/%.o: %.c | build/hw
 	$(COMPILE.c) -o $@ $<
 
 %: %.o
