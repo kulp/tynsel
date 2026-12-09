@@ -28,7 +28,8 @@ make --directory="$TOP" --jobs --always-make "$TARGET" &> /dev/null
 
 declare -n section
 for section in text data bss eeprom; do
-    section=$(section_size "$TARGET" ".${!section}")
+    # Namerefs being assigned zero count as false for `set -e`:
+    section=$(section_size "$TARGET" ".${!section}") || true
 
     printf ".%-7s %6d\n" "${!section}:" "$section"
 done
