@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 here=$(dirname $0)
-top=$(git rev-parse --show-toplevel)
+top=$(git rev-parse --show-cdup)
 
-: "${TOP:=$top}"
+: "${TOP:=${top:-.}}"
 : "${TARGET:=$TOP/build/hw/avr-top}"
 
 : "${MAX_SIZE_text:=4096}"
