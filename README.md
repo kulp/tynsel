@@ -30,7 +30,7 @@ Unless you are building for an AVR target like the [ATTINY412], you probably wan
 
 The `gen` binary takes ASCII data on `stdin` and produces raw monoaural audio on `stdout` as 16-bit signed integers at 8000Hz by default. The `listen` binary does the reverse, so they can be chained together, as illustrated in the examples below.
 
-Until more documentation is written, you can get an idea of the available options by reviewing the `parse_opts` functions in `src/gen.c` and `src/listen.c`.
+Each tool answers `-h` with its option table: the meaning, range and default of every option it takes.
 
 ## Example usage
 

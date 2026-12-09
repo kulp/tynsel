@@ -96,11 +96,38 @@ static int parse_gain(const char *arg, float *out)
     return 0;
 }
 
+static void print_usage(FILE *out)
+{
+    static const SERIAL_CONFIG default_config = { SERIAL_CONFIG_BELL103_INIT };
+    fprintf(out,
+        "synthesizes Bell 103 FSK audio on stdout from ASCII text on stdin.\n"
+        "\n"
+        "options:\n"
+        "  -h           print this help and exit\n"
+        "\n"
+        "  -C channel   0 for 1070/1270 Hz, 1 for 2025/2225 Hz (currently 0)\n"
+        "  -G gain      scale the generated samples by a float in (0,1]\n"
+        "  -T bits      stop bits per character (currently %u)\n"
+        "  -P bits      parity bits per character (currently %u)\n"
+        "  -D bits      data bits per character (currently %u)\n"
+        "  -p parity    parity to use: 0=space, 1=mark, 2=even, 3=odd (currently %u)\n"
+        "  -b bits      bit-width of each generated sample (8 or 16, currently 16)\n"
+        "  -m text      synthesize given text instead of reading input stream\n"
+        "  -F file      read text from file, or stdin when absent or \"-\"\n"
+        "  -o file      write audio to file, or stdout when absent or \"-\"\n"
+        "  -r value     value=1 generates audio in real time (currently 0)\n"
+        ,default_config.stop_bits
+        ,default_config.parity_bits
+        ,default_config.data_bits
+        ,default_config.parity
+    );
+}
+
 static int parse_opts(struct gen_state *s, int argc, char *argv[], uint8_t *bits, FILE **input_stream, FILE **output_stream)
 {
     long value = 0;
     int ch;
-    while ((ch = getopt(argc, argv, "C:G:T:P:D:p:b:m:F:o:r:")) != -1) {
+    while ((ch = getopt(argc, argv, "C:G:T:P:D:p:b:m:F:o:r:h")) != -1) {
         switch (ch) {
             case 'C':
                 if (parse_opt("C", optarg, 0, CHAN_max - 1, &value))
@@ -152,6 +179,10 @@ static int parse_opts(struct gen_state *s, int argc, char *argv[], uint8_t *bits
                     return -1;
                 s->realtime = (bool) value;
                 break;
+
+            case 'h':
+                print_usage(stdout);
+                exit(EXIT_SUCCESS);
 
             default: fprintf(stderr, "args error before argument index %d\n", optind); return -1;
         }
