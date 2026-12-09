@@ -27,7 +27,6 @@
 
 #include <math.h>
 #include <stdbool.h>
-#include <stdio.h>
 
 // A full cycle is 65536 minors, which a 16-bit unsigned int cannot hold, so
 // the product is computed in 32 bits and only the step, which always fits, is
