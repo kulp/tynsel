@@ -205,11 +205,9 @@ coeffs_%.h: $(if $(REGEN_COEFFS),scripts/gen_notch.m)
 build/host/coeff.o build/hw/coeff.o: coeffs_8000_150_.h
 
 # Generate dependency files as objects are compiled, and read them back on the
-# next run. The block that used to iterate over $(PATS) never ran: PATS was
-# never defined, and neither were OBJ_PREFIXES, OBJ_SUFFIXES, or SOURCES, which
-# it consumed.
+# next run.
 %.o: CFLAGS += -MMD
--include *.d
+-include build/*/*.d
 
 # Disable built-in rules for predictability with separated build directories.
 .SUFFIXES:
