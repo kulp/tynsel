@@ -39,8 +39,6 @@ CPPFLAGS += $(if $(DECODE_BITS),-DDECODE_BITS=$(DECODE_BITS))
 
 CPPFLAGS += -DSAMPLE_RATE=$(SAMPLE_RATE)
 
-SOURCES = $(notdir $(wildcard src/*.c))
-
 all: $(TARGETS)
 
 .PHONY: test
