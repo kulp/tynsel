@@ -23,6 +23,7 @@
 #include "coeff.h"
 #include "decode.h"
 #include "encode.h"
+#include "host.h"
 #include "sine.h"
 #include "state.h"
 
@@ -58,10 +59,6 @@ typedef struct {
 } INTERRUPT_FLAGS;
 static volatile INTERRUPT_FLAGS *flags = (volatile INTERRUPT_FLAGS *)&GPIOR0;
 
-// Serial in and out
-volatile char serial_in  = 0;
-volatile char serial_out = 0;
-
 ISR(ADC0_RESRDY_vect)
 {
     flags->sample_ready = true;
@@ -92,6 +89,8 @@ _Noreturn static void run(BYTE_STATE *bs, DECODE_STATE *ds)
     decode_pumper *pump_decoder = CAT(pump_decoder,DECODE_BITS);
     encode_pusher *encode_bytes = CAT(encode_bytes,ENCODE_BITS);
 
+    char byte = 0;
+
     while (true) {
         if (! flags->sample_ready) {
             sleep_mode();
@@ -102,10 +101,11 @@ _Noreturn static void run(BYTE_STATE *bs, DECODE_STATE *ds)
         char received = 0;
         DECODE_DATA_TYPE audio_in = (DECODE_DATA_TYPE)ADC0.RES;
         pump_decoder(&tt_serial, &incoming, COEFF_PAIR(incoming_channel), ds, &audio_in, &received);
-        serial_out = received;
+        host_write(received);
 
+        host_read(&byte);
         ENCODE_DATA_TYPE out = 0;
-        encode_bytes(&tt_serial, bs, true, outgoing_channel, serial_in, &out);
+        encode_bytes(&tt_serial, bs, true, outgoing_channel, byte, &out);
         DAC0.DATA = (register8_t)out;
 
         sleep_mode();

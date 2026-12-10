@@ -160,6 +160,8 @@ build/hw/avr-top: build/hw/decode-$$(DECODE_BITS)bit.o
 build/hw/avr-top: build/hw/decode-static-$$(DECODE_BITS)bit.o
 build/hw/avr-top: build/hw/coeff.o
 
+build/hw/avr-top: build/hw/host.o
+
 FLASH_SECTIONS = text data vectors
 %.hex: %
 	avr-objcopy $(FLASH_SECTIONS:%=-j .%) -O ihex $< $@
@@ -224,6 +226,8 @@ build/host/%.o: %.c | build/host
 
 build/hw: ; mkdir -p $@
 build/hw/%.o: %.c | build/hw
+	$(COMPILE.c) -o $@ $<
+build/hw/%.o: src/hw/%.c | build/hw
 	$(COMPILE.c) -o $@ $<
 
 %: %.o
