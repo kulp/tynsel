@@ -148,6 +148,8 @@ build/hw/%: private CPPFLAGS += -Isrc/platform/avr
 CPPFLAGS += -idirafter src/platform/default
 
 .SECONDARY: build/hw/avr-top.o
+build/hw/avr-top.o: ENCODE_BITS = 8
+build/hw/avr-top.o: DECODE_BITS = 16
 
 .SECONDEXPANSION:
 build/hw/avr-top: ENCODE_BITS = 8
