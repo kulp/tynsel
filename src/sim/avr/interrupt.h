@@ -23,11 +23,16 @@
 // A stand-in for <avr/interrupt.h>. On the target the attribute makes the
 // compiler save and restore the registers an interrupt can disturb; here an
 // interrupt handler is an ordinary function that src/sim/top.c calls at the
-// moment the clock would have fired.
+// moment the clock would have fired. The interrupt enable flag lives in the
+// CPU's status register, which a host does not have, so the macro that sets
+// it is empty here: the plain simulator owns the moment of the call outright,
+// which is also why it cannot notice a firmware that forgets to set it.
 
 #ifndef SIM_AVR_INTERRUPT_H_
 #define SIM_AVR_INTERRUPT_H_
 
 #define ISR(NAME) void NAME(void)
+
+#define sei() ((void) 0)
 
 #endif

@@ -72,9 +72,30 @@
 #define HOST_BUFFER_BYTES 8
 #define HOST_BUFFER_MASK (HOST_BUFFER_BYTES - 1)
 
-static SERIAL_CONFIG tt_serial EEMEM = { SERIAL_CONFIG_BELL103_INIT };
+// The framing carried on the audio path in both directions, and the tuning
+// the receiver filters that path with: both are configuration, and the teletype's
+// own modem datasheet keeps configuration off the board, in EEPROM, so both are
+// declared EEMEM here. On this part the EEPROM is not in the address space an
+// ordinary load uses: the linker puts the .eeprom section at the fiction
+// 0x810000, whose near pointer is zero, and zero would reach the cells the
+// fused map and the fuse region occupy, which the C runtime clears on its way
+// to main. avr-libc's accessor is the thing that knows the difference. For this
+// MCU its block read subtracts 0xEC00 from the pointer, measured out of the
+// linked ELF, which is the datasheet's rule that the EEPROM is mapped into data
+// space at 0x1400, and a load at that cell is the only one that finds the bytes
+// the linker wrote. So what the modem uses is a RAM copy filled by that accessor
+// once at startup, which also keeps the EEPROM's interface out of the decoder's
+// per-sample reads. The modem never writes its framing, so it gains nothing from
+// the EEPROM's writeability.
+static SERIAL_CONFIG tt_serial;
 
-static SERIAL_CONFIG host_serial EEMEM __attribute__((used)) = {
+static const SERIAL_CONFIG tt_serial_eemem EEMEM = { SERIAL_CONFIG_BELL103_INIT };
+
+// The framing the host side of the wire carries, kept where the datasheet says
+// configuration lives. Nothing in the firmware reads it: the host link's own
+// buffer is what the queue works from, and this is the record of what the far
+// end types, which is why it survives the link at all.
+static const SERIAL_CONFIG host_serial_eemem EEMEM __attribute__((used)) = {
     .data_bits   = 8,
     .parity_bits = 0,
     .stop_bits   = 1,
@@ -83,7 +104,9 @@ static SERIAL_CONFIG host_serial EEMEM __attribute__((used)) = {
 static const enum channel incoming_channel = CHAN_ONE;
 static const enum channel outgoing_channel = CHAN_ZERO;
 
-static AUDIO_CONFIG incoming EEMEM = {
+static AUDIO_CONFIG incoming;
+
+static const AUDIO_CONFIG incoming_eemem EEMEM = {
     .channel     = incoming_channel,
     .window_size = 6,
     .threshold   = 256,
@@ -91,12 +114,24 @@ static AUDIO_CONFIG incoming EEMEM = {
     .offset      = 12,
 };
 
+// The configuration the decoder works from, read out of EEPROM into RAM before
+// the first sample. On this part an EEMEM address is only reachable through
+// avr-libc's accessor, whose mapping puts the bytes in a cell an ordinary load
+// of the EEMEM pointer would not reach (see the framing above), and the decoder
+// reads these fields once per sample, which is no place for an EEPROM read.
+static void load_configuration(void)
+{
+    eeprom_read_block(&tt_serial, &tt_serial_eemem, sizeof tt_serial);
+    eeprom_read_block(&incoming, &incoming_eemem, sizeof incoming);
+}
+
 // These flags will be tripped by interrupt handlers
 typedef struct {
     bool sample_ready:1;
     unsigned :7;
 } INTERRUPT_FLAGS;
-static volatile INTERRUPT_FLAGS *flags = (volatile INTERRUPT_FLAGS *)&GPIOR0;
+static volatile INTERRUPT_FLAGS interrupt_flags;
+static volatile INTERRUPT_FLAGS *flags = &interrupt_flags;
 
 ISR(ADC0_RESRDY_vect)
 {
@@ -113,6 +148,10 @@ sines_init CAT(init_sines,ENCODE_BITS);
 
 static void init(BYTE_STATE *bs, DECODE_STATE **ds)
 {
+    // The framing and the tuning have to be in RAM before the first pump reads
+    // them, and the peripherals below are what starts the samples arriving.
+    load_configuration();
+
     // The master clock is divided from the main oscillator.
     CLKCTRL.MCLKCTRLA = CLKCTRL_CLKSEL_OSC20M_gc;
     CLKCTRL.MCLKCTRLB = CLKCTRL_PEN_bm | CLKCTRL_PDIV_10X_gc;
@@ -142,6 +181,13 @@ static void init(BYTE_STATE *bs, DECODE_STATE **ds)
 
     // Idle sleep parks the CPU between samples and leaves the peripherals running.
     set_sleep_mode(SLEEP_MODE_IDLE);
+
+    // The SLEEP instruction only wakes when an interrupt handler is waiting,
+    // so the interrupt enable flag has to be set before the first park or the
+    // modem sleeps forever: the datasheet's sleep section and avr-libc's sleep
+    // header both say so, and only a build against the real headers can hear
+    // it, which is why src/sim/top.c has never needed it.
+    sei();
 
     sines_init *init_sines = CAT(init_sines,ENCODE_BITS);
 
@@ -228,10 +274,15 @@ static void fini(BYTE_STATE *bs, DECODE_STATE **ds)
     *ds = NULL;
 }
 
+// The encoder and decoder state are statics rather than main's locals: on
+// the emulator the address of a local comes from the core's stack region,
+// which the core's own push and pop bookkeeping shares with the call
+// sequence, while a static's address comes from the link and is read back
+// exactly as written. Nothing on the bench depends on these being locals.
 int main()
 {
-    BYTE_STATE bs = { .channel = outgoing_channel };
-    DECODE_STATE *ds = NULL;
+    static BYTE_STATE bs = { .channel = outgoing_channel };
+    static DECODE_STATE *ds = NULL;
 
     init(&bs, &ds);
     run(&bs, ds);

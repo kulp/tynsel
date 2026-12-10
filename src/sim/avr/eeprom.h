@@ -22,11 +22,23 @@
 
 // A stand-in for <avr/eeprom.h>: EEMEM asks the linker to put a configuration
 // struct in EEPROM, which is how the teletype's own modem datasheet says such
-// settings are kept off the board. A host has one address space.
+// settings are kept off the board. A host has one address space, so the
+// declaration is nothing here, and the read the firmware makes to bring a
+// config struct into RAM is the copy itself.
 
 #ifndef SIM_AVR_EEPROM_H_
 #define SIM_AVR_EEPROM_H_
 
+#include <stddef.h>
+#include <string.h>
+
 #define EEMEM
+
+// The real header's one accessor this firmware uses: copy n bytes out of the
+// EEPROM address the pointer names. On a host that address is the variable.
+static inline void eeprom_read_block(void *dst, const void *src, size_t len)
+{
+    memcpy(dst, src, len);
+}
 
 #endif
