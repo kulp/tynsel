@@ -12,6 +12,11 @@ else
 $(warning No AVR compiler `$(AVR_CC)` was found; skipping AVR compilation)
 endif
 
+HAVE_UV := $(shell command -v uv >/dev/null && echo 1)
+ifeq ($(HAVE_UV),)
+$(warning No uv installed; skipping the noise sweep test)
+endif
+
 ifneq ($(DEBUG),)
 CFLAGS += -g -O0
 CXXFLAGS += -g -O0
@@ -70,6 +75,13 @@ endif
 .PHONY: test-sizes
 test-sizes: build/hw/avr-top
 	./scripts/sizes.sh
+
+ifneq ($(HAVE_UV),)
+test: test-noise-sweep
+endif
+.PHONY: test-noise-sweep
+test-noise-sweep: build/host/gen build/host/listen
+	uv run --with pytest --with numpy pytest scripts/noise_sweep.py -q
 
 # The `generic` target builds things that need no special hardware.
 generic: build/host/gen build/host/listen build/host/sine-gen-8bit build/host/sine-gen-16bit

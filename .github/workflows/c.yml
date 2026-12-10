@@ -21,3 +21,5 @@ jobs:
     - uses: actions/checkout@v1
     - run: make WERROR=1 all
     - run: make test
+    - uses: astral-sh/setup-uv@v6
+    - run: uv run --with pytest --with numpy pytest scripts/noise_sweep.py -q

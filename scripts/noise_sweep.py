@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["numpy"]
+# ///
 """Sweep the demodulator under synthesized line noise and score it.
 
 Generates a waveform with build/host/gen, corrupts it with numpy, decodes
