@@ -172,6 +172,15 @@ build/hw/%: LDFLAGS += $(AVR_LDFLAGS)
 
 # Look for AVR-specific headers for relevant targets:
 build/hw/%: private CPPFLAGS += -Isrc/platform/avr
+# The ELF the simulator loads is the firmware under the pack's own peripheral
+# map: src/sim-avr/registers.h says where its ADC, DAC and clock cells live,
+# and the driver that feeds and drains the link is built from the same header.
+# This comes ahead of the toolchain's -isystem directory, so <avr/io.h> resolves
+# to src/sim-avr/avr/io.h, the stand-in device layer, rather than to the real
+# one; the real layer's ADC0.DATA sits at 0x0610 where the map says 0x0600, so
+# a firmware built against it reads the sample from a cell the driver never
+# writes, and demodulates nothing.
+build/hw/%.o: CPPFLAGS += -Isrc/sim-avr
 # Fall back to non-specific headers:
 CPPFLAGS += -idirafter src/platform/default
 
