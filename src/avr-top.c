@@ -100,8 +100,12 @@ _Noreturn static void run(BYTE_STATE *bs, DECODE_STATE *ds)
 
         char received = 0;
         DECODE_DATA_TYPE audio_in = (DECODE_DATA_TYPE)ADC0.RES;
-        pump_decoder(&tt_serial, &incoming, COEFF_PAIR(incoming_channel), ds, &audio_in, &received);
-        host_write(received);
+        // The pump's return value is the character-complete signal.
+        bool framed = false;
+        framed = pump_decoder(&tt_serial, &incoming, COEFF_PAIR(incoming_channel),
+                              ds, &audio_in, &received);
+        if (framed)
+            host_write(received);
 
         host_read(&byte);
         ENCODE_DATA_TYPE out = 0;
