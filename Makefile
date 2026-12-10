@@ -12,6 +12,13 @@ else
 $(warning No AVR compiler `$(AVR_CC)` was found; skipping AVR compilation)
 endif
 
+HAVE_SIMAVR := $(shell pkg-config --exists simavr && echo 1)
+ifneq ($(HAVE_SIMAVR),)
+TARGETS += build/sim/sim-avr.elf
+else
+$(warning No simavr installed; skipping the ELF simulator)
+endif
+
 ifneq ($(DEBUG),)
 CFLAGS += -g -O0
 CXXFLAGS += -g -O0
@@ -101,6 +108,52 @@ build/host/sim-top: build/host/sim-driver.o
 build/host/sim-top: build/host/sim-top.o
 build/host/sim-top: build/host/sine-8bit.o
 build/host/sim-top: LDLIBS += -lm
+
+# The ELF the ELF simulator runs: the same objects the embedded build links,
+# with src/sim/host.c as the host end of the link instead of src/hw/host.c's
+# bench stub. The RS-232 driver that will play that role on the bench is not
+# written yet, so until it is, only the simulator's ELF links a real one, and
+# `avr-top` is left linkless on purpose. The object is compiled by the AVR
+# toolchain like every other object in the ELF, and reaches the link's field
+# offsets through src/sim-avr/registers.h, the same header
+# src/sim-avr/sim-avr-top.c uses to fill and drain the link from underneath
+# the stopped firmware.
+# The object the libsimavr ELF links as its firmware-side host end, so it
+# compiles with the AVR toolchain like every other object in that ELF; the
+# target carries the AVR variables itself, which the build/hw pattern rules
+# do not reach.
+build/sim/sim-host.o: CC = $(AVR_CC)
+build/sim/sim-host.o: CPPFLAGS += $(AVR_CPPFLAGS) -Isrc/platform/avr -Isrc -Isrc/sim-avr
+build/sim/sim-host.o: CFLAGS += $(AVR_CFLAGS)
+build/sim/sim-host.o: src/sim/host.c | build/sim
+	$(COMPILE.c) -o $@ $<
+
+build/sim/sim-avr.elf: ENCODE_BITS = 8
+build/sim/sim-avr.elf: DECODE_BITS = 16
+build/sim/sim-avr.elf: build/hw/avr-top.o
+build/sim/sim-avr.elf: build/hw/sine-precomp-8bit.o
+build/sim/sim-avr.elf: build/hw/encode-8bit.o
+build/sim/sim-avr.elf: build/hw/decode-16bit.o
+build/sim/sim-avr.elf: build/hw/decode-static-16bit.o
+build/sim/sim-avr.elf: build/hw/coeff.o
+build/sim/sim-avr.elf: build/sim/sim-host.o
+build/sim/sim-avr.elf: | build/sim
+	$(AVR_CC) $(AVR_OPTFLAGS) $(AVR_ARCH_FLAGS) -o $@ $(filter %.o,$^) $(LDLIBS)
+
+# The ELF's EEPROM content in the flat form the ELF simulator wants. This part's
+# linker puts the `.eeprom` section at the fiction 0x810000, which no loadable
+# segment covers, so the ELF reader gives the simulator no chunk for it the way
+# it does for the flash and the RAM: the simulator has to be handed the bytes
+# beside the ELF, and it places them at the cell the firmware's own EEPROM
+# accessor reads (see src/sim-avr/sim-avr-top.c's -E option).
+build/sim/sim-avr.eeprom: build/sim/sim-avr.elf
+	avr-objcopy -j .eeprom -O binary $< $@
+
+build/sim: ; mkdir -p $@
+build/sim/%.o: %.c | build/sim
+	$(COMPILE.c) -o $@ $<
+build/sim/%.o: src/sim/%.c | build/sim
+	$(COMPILE.c) -o $@ $<
 
 build/host/sine-gen%: AVR_CPPFLAGS =#ensure we do not get flags meant for embedded
 build/host/sine-gen%: AVR_CFLAGS =#  ensure we do not get flags meant for embedded
