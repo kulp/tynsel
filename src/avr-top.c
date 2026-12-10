@@ -33,6 +33,11 @@
 #include <avr/io.h>
 #include <avr/sleep.h>
 
+// Bit-times of carrier to inject before the modem offers its first byte, to
+// allow for the far side's integrators to warm up.
+#define CARRIER_LEAD_IN_BITS 8
+#define CARRIER_LEAD_IN_SAMPLES (CARRIER_LEAD_IN_BITS * SAMPLES_PER_BIT)
+
 static SERIAL_CONFIG tt_serial EEMEM = { SERIAL_CONFIG_BELL103_INIT };
 
 static SERIAL_CONFIG host_serial EEMEM __attribute__((used)) = {
@@ -69,6 +74,7 @@ decode_pumper CAT(pump_decoder,DECODE_BITS);
 decode_fini CAT(decode_state_fini,DECODE_BITS);
 
 encode_pusher CAT(encode_bytes,ENCODE_BITS);
+encode_pusher CAT(encode_carrier,ENCODE_BITS);
 sines_init CAT(init_sines,ENCODE_BITS);
 
 static void init(BYTE_STATE *bs, DECODE_STATE **ds)
@@ -88,7 +94,11 @@ _Noreturn static void run(BYTE_STATE *bs, DECODE_STATE *ds)
 {
     decode_pumper *pump_decoder = CAT(pump_decoder,DECODE_BITS);
     encode_pusher *encode_bytes = CAT(encode_bytes,ENCODE_BITS);
+    encode_pusher *encode_carrier = CAT(encode_carrier,ENCODE_BITS);
 
+    uint16_t lead_in = CARRIER_LEAD_IN_SAMPLES;
+
+    bool sending = false;
     char byte = 0;
 
     while (true) {
@@ -100,15 +110,25 @@ _Noreturn static void run(BYTE_STATE *bs, DECODE_STATE *ds)
 
         char received = 0;
         DECODE_DATA_TYPE audio_in = (DECODE_DATA_TYPE)ADC0.RES;
-        pump_decoder(&tt_serial, &incoming, COEFF_PAIR(incoming_channel), ds, &audio_in, &received);
-        host_write(received);
+        // The pump's return value is the character-complete signal.
+        bool framed = false;
+        framed = pump_decoder(&tt_serial, &incoming, COEFF_PAIR(incoming_channel),
+                              ds, &audio_in, &received);
+        if (framed)
+            host_write(received);
 
-        host_read(&byte);
+        if (lead_in)
+            lead_in--;
+        else if (! sending)
+            sending = host_read(&byte) != 0;
+
         ENCODE_DATA_TYPE out = 0;
-        encode_bytes(&tt_serial, bs, true, outgoing_channel, byte, &out);
-        DAC0.DATA = (register8_t)out;
+        if (lead_in == 0 && sending && encode_bytes(&tt_serial, bs, true, outgoing_channel, byte, &out))
+            sending = false;
+        else
+            encode_carrier(&tt_serial, bs, true, outgoing_channel, 0, &out);
 
-        sleep_mode();
+        DAC0.DATA = (register8_t)out;
     }
 }
 
