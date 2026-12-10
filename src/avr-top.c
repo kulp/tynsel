@@ -69,6 +69,9 @@
 #define CARRIER_LEAD_IN_BITS 8
 #define CARRIER_LEAD_IN_SAMPLES (CARRIER_LEAD_IN_BITS * SAMPLES_PER_BIT)
 
+#define HOST_BUFFER_BYTES 8
+#define HOST_BUFFER_MASK (HOST_BUFFER_BYTES - 1)
+
 static SERIAL_CONFIG tt_serial EEMEM = { SERIAL_CONFIG_BELL103_INIT };
 
 static SERIAL_CONFIG host_serial EEMEM __attribute__((used)) = {
@@ -156,6 +159,15 @@ _Noreturn static void run(BYTE_STATE *bs, DECODE_STATE *ds)
 
     uint16_t lead_in = CARRIER_LEAD_IN_SAMPLES;
 
+    // The encoder holds one byte of lookahead and refuses an offer while that
+    // slot is occupied, which is the state an offer meets in the middle of a
+    // character. So the link is drained into a queue here and a byte is offered
+    // until the encoder takes it: a byte that arrives while another is in flight
+    // has somewhere to wait.
+    char queue[HOST_BUFFER_BYTES];
+    uint8_t head = 0;
+    uint8_t queued = 0;
+
     bool sending = false;
     char byte = 0;
 
@@ -175,16 +187,33 @@ _Noreturn static void run(BYTE_STATE *bs, DECODE_STATE *ds)
         if (framed)
             host_write(received);
 
+        while (queued < HOST_BUFFER_BYTES &&
+               host_read(&queue[(head + queued) & HOST_BUFFER_MASK]))
+            queued++;
+
         if (lead_in)
             lead_in--;
-        else if (! sending)
-            sending = host_read(&byte) != 0;
+        else if (! sending && queued) {
+            byte = queue[head];
+            head = (head + 1) & HOST_BUFFER_MASK;
+            queued--;
+            sending = true;
+        }
 
+        // Exactly one encoder call runs per sample. encode_bytes emits the
+        // current bit's sample whether or not it takes the offered byte, so a
+        // refused offer must not also run encode_carrier: that would advance
+        // the waveform a second sample and write only the second, playing
+        // every but the final character of a burst at half length. sending
+        // is only ever set once the lead-in has counted down, so it alone
+        // distinguishes modulating a byte from holding carrier.
         ENCODE_DATA_TYPE out = 0;
-        if (lead_in == 0 && sending && encode_bytes(&tt_serial, bs, true, outgoing_channel, byte, &out))
-            sending = false;
-        else
+        if (sending) {
+            if (encode_bytes(&tt_serial, bs, true, outgoing_channel, byte, &out))
+                sending = false;
+        } else {
             encode_carrier(&tt_serial, bs, true, outgoing_channel, 0, &out);
+        }
 
         // Each DATA write into the DAC yields one sample emitted.
         DAC0.DATA = (register8_t)out;
