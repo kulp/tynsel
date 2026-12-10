@@ -24,7 +24,12 @@ function section_size ()
         (read kind addr off size rest ; echo $(( 0x$size )))
 }
 
-make --directory="$TOP" --jobs --always-make "$TARGET" &> /dev/null
+# Build only what is stale. The forced rebuild belongs to callers that swap
+# the optimizer between runs, such as scripts/make_sizes.sh, which asks for
+# it by setting ALWAYS_MAKE: a forced rebuild also reruns the pattern rules
+# for the checked-in generated headers, timestamping them anew and dirtying
+# the objects that include them.
+make --directory="$TOP" --jobs ${ALWAYS_MAKE:+--always-make} "$TARGET" &> /dev/null
 
 declare -n section
 for section in text data bss eeprom; do

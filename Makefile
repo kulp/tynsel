@@ -39,8 +39,6 @@ CPPFLAGS += $(if $(DECODE_BITS),-DDECODE_BITS=$(DECODE_BITS))
 
 CPPFLAGS += -DSAMPLE_RATE=$(SAMPLE_RATE)
 
-SOURCES = $(notdir $(wildcard src/*.c))
-
 all: $(TARGETS)
 
 .PHONY: test
@@ -149,6 +147,8 @@ build/hw/%: private CPPFLAGS += -Isrc/platform/avr
 # Fall back to non-specific headers:
 CPPFLAGS += -idirafter src/platform/default
 
+.SECONDARY: build/hw/avr-top.o
+
 .SECONDEXPANSION:
 build/hw/avr-top: ENCODE_BITS = 8
 build/hw/avr-top: DECODE_BITS = 16
@@ -167,6 +167,8 @@ gen listen: CFLAGS += -O3
 endif
 
 vpath %.c src
+
+.SECONDARY: build/host/gen.o build/host/listen.o
 
 build/host/gen: build/host/encode-16bit.o
 build/host/gen: build/host/encode-8bit.o
@@ -203,21 +205,23 @@ coeffs_%.h: $(if $(REGEN_COEFFS),scripts/gen_notch.m)
 build/host/coeff.o build/hw/coeff.o: coeffs_8000_150_.h
 
 # Generate dependency files as objects are compiled, and read them back on the
-# next run. The block that used to iterate over $(PATS) never ran: PATS was
-# never defined, and neither were OBJ_PREFIXES, OBJ_SUFFIXES, or SOURCES, which
-# it consumed.
+# next run.
 %.o: CFLAGS += -MMD
--include *.d
+-include build/*/*.d
 
 # Disable built-in rules for predictability with separated build directories.
 .SUFFIXES:
 
 build/host: ; mkdir -p $@
-build/host/%.o build/host/%.d: %.c | build/host
+# The dependency file beside each object is a side effect of -MMD, not a
+# target of its own: a compile aimed at a .d name writes a binary object
+# over the dependency file, and the include then reads it as a makefile of
+# NUL bytes. Name only the object.
+build/host/%.o: %.c | build/host
 	$(COMPILE.c) -o $@ $<
 
 build/hw: ; mkdir -p $@
-build/hw/%.o build/hw/%.d: %.c | build/hw
+build/hw/%.o: %.c | build/hw
 	$(COMPILE.c) -o $@ $<
 
 %: %.o
