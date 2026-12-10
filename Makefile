@@ -73,6 +73,34 @@ test-sizes: build/hw/avr-top
 
 # The `generic` target builds things that need no special hardware.
 generic: build/host/gen build/host/listen build/host/sine-gen-8bit build/host/sine-gen-16bit
+generic: build/host/sim-top
+
+test: test-sim
+.PHONY: test-sim
+test-sim: build/host/gen build/host/listen build/host/sim-top
+	./scripts/test-sim.sh
+
+# The simulator compiles src/avr-top.c against the stand-in headers in src/sim,
+# so the embedded sources are compiled and run on a host that has no AVR toolchain.
+# -Dmain= lets src/sim/top.c own main() and call the firmware's.
+build/host/sim-top.o: ENCODE_BITS = 8
+build/host/sim-top.o: DECODE_BITS = 16
+build/host/sim-top.o: CPPFLAGS += -Isrc/sim -Dmain=firmware_main
+build/host/sim-top.o: src/avr-top.c | build/host
+	$(COMPILE.c) -o $@ $<
+
+build/host/sim-driver.o: CPPFLAGS += -Isrc/sim -Isrc
+build/host/sim-driver.o: src/sim/top.c | build/host
+	$(COMPILE.c) -o $@ $<
+
+build/host/sim-top: build/host/coeff.o
+build/host/sim-top: build/host/decode-16bit.o
+build/host/sim-top: build/host/decode-static-16bit.o
+build/host/sim-top: build/host/encode-8bit.o
+build/host/sim-top: build/host/sim-driver.o
+build/host/sim-top: build/host/sim-top.o
+build/host/sim-top: build/host/sine-8bit.o
+build/host/sim-top: LDLIBS += -lm
 
 build/host/sine-gen%: AVR_CPPFLAGS =#ensure we do not get flags meant for embedded
 build/host/sine-gen%: AVR_CFLAGS =#  ensure we do not get flags meant for embedded

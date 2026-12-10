@@ -13,3 +13,4 @@ sine-gen-16bit
 sine-gen-8bit
 avr-top
 site.mk
+sim-top
