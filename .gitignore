@@ -14,6 +14,7 @@ sine-gen-8bit
 avr-top
 site.mk
 sim-top
+sim-avr-top
 sim-avr.elf
 sim-avr.eeprom
 avr-top.bin

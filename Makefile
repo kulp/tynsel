@@ -15,9 +15,14 @@ endif
 HAVE_SIMAVR := $(shell pkg-config --exists simavr && echo 1)
 ifneq ($(HAVE_SIMAVR),)
 TARGETS += build/sim/sim-avr.elf
+TARGETS += build/sim/sim-avr-top
 else
 $(warning No simavr installed; skipping the ELF simulator)
 endif
+
+SIMAVR_CPPFLAGS := $(shell pkg-config --cflags-only-I simavr libelf)
+SIMAVR_LDFLAGS := $(shell pkg-config --libs-only-L simavr libelf)
+SIMAVR_LIBS := $(shell pkg-config --libs simavr libelf)
 
 ifneq ($(DEBUG),)
 CFLAGS += -g -O0
@@ -148,6 +153,14 @@ build/sim/sim-avr.elf: | build/sim
 # accessor reads (see src/sim-avr/sim-avr-top.c's -E option).
 build/sim/sim-avr.eeprom: build/sim/sim-avr.elf
 	avr-objcopy -j .eeprom -O binary $< $@
+
+build/sim/sim-avr-top.o: CPPFLAGS += -Isrc/sim-avr $(SIMAVR_CPPFLAGS)
+build/sim/sim-avr-top.o: src/sim-avr/sim-avr-top.c | build/sim
+	$(COMPILE.c) -o $@ $<
+
+build/sim/sim-avr-top: build/sim/sim-avr-top.o
+build/sim/sim-avr-top: LDFLAGS += $(SIMAVR_LDFLAGS)
+build/sim/sim-avr-top: LDLIBS += $(SIMAVR_LIBS) -lm
 
 build/sim: ; mkdir -p $@
 build/sim/%.o: %.c | build/sim
