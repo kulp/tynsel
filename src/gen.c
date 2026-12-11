@@ -67,24 +67,106 @@ static bool representable(const SERIAL_CONFIG *c, char byte)
     return (uint8_t)byte < (1u << c->data_bits);
 }
 
+static int parse_opt(const char *name, const char *arg, long min, long max, long *out)
+{
+    char *end = NULL;
+    const long value = strtol(arg, &end, 0);
+
+    if (! *arg || *end != '\0' || value < min || value > max) {
+        fprintf(stderr, "-%s: %s is not an integer in range %ld..%ld\n",
+                name, arg, min, max);
+        return -1;
+    }
+
+    *out = value;
+    return 0;
+}
+
+static int parse_gain(const char *arg, float *out)
+{
+    char *end = NULL;
+    const float value = strtof(arg, &end);
+
+    if (! *arg || *end != '\0' || value <= 0 || value > 1) {
+        fprintf(stderr, "-G: %s is not a gain in 0 < gain <= 1\n", arg);
+        return -1;
+    }
+
+    *out = value;
+    return 0;
+}
+
 static int parse_opts(struct gen_state *s, int argc, char *argv[], uint8_t *bits, FILE **input_stream, FILE **output_stream)
 {
+    long value = 0;
     int ch;
     while ((ch = getopt(argc, argv, "C:G:T:P:D:p:b:m:F:o:r:")) != -1) {
         switch (ch) {
-            case 'C': s->byte_state.channel = strtol(optarg, NULL, 0);                 break;
-            case 'G': s->gain               = strtof(optarg, NULL);                    break;
-            case 'T': s->serial.stop_bits   = strtol(optarg, NULL, 0);                 break;
-            case 'P': s->serial.parity_bits = strtol(optarg, NULL, 0);                 break;
-            case 'D': s->serial.data_bits   = strtol(optarg, NULL, 0);                 break;
-            case 'p': s->serial.parity      = strtol(optarg, NULL, 0);                 break;
-            case 'b': *bits                 = strtol(optarg, NULL, 0);                 break;
+            case 'C':
+                if (parse_opt("C", optarg, 0, CHAN_max - 1, &value))
+                    return -1;
+                s->byte_state.channel = (enum channel) value;
+                break;
+
+            case 'G':
+                if (parse_gain(optarg, &s->gain))
+                    return -1;
+                break;
+
+            case 'T':
+                if (parse_opt("T", optarg, 1, 8, &value))
+                    return -1;
+                s->serial.stop_bits = (uint8_t) value;
+                break;
+
+            case 'P':
+                if (parse_opt("P", optarg, 0, 1, &value))
+                    return -1;
+                s->serial.parity_bits = (uint8_t) value;
+                break;
+
+            case 'D':
+                if (parse_opt("D", optarg, 1, 8, &value))
+                    return -1;
+                s->serial.data_bits = (uint8_t) value;
+                break;
+
+            case 'p':
+                if (parse_opt("p", optarg, PARITY_SPACE, PARITY_ODD, &value))
+                    return -1;
+                s->serial.parity = (enum parity) value;
+                break;
+
+            case 'b':
+                if (parse_opt("b", optarg, 0, 16, &value))
+                    return -1;
+                *bits = (uint8_t) value;
+                break;
+
             case 'm': *input_stream         = fmemopen(optarg, strlen(optarg), "r");   break;
             case 'F': *input_stream         = open_file(optarg, "r", stdin );          break;
             case 'o': *output_stream        = open_file(optarg, "w", stdout);          break;
-            case 'r': s->realtime           = strtol(optarg, NULL, 0);                 break;
+
+            case 'r':
+                if (parse_opt("r", optarg, 0, 1, &value))
+                    return -1;
+                s->realtime = (bool) value;
+                break;
 
             default: fprintf(stderr, "args error before argument index %d\n", optind); return -1;
+        }
+    }
+
+    // push_raw_word() in encode.c holds one character in a uint16_t, so a framing
+    // wider than that cannot be emitted at all.
+    {
+        const unsigned int bit_times = NUM_START_BITS + s->serial.data_bits
+                                     + s->serial.parity_bits + s->serial.stop_bits;
+
+        if (bit_times > 16) {
+            fprintf(stderr, "-D, -P, -T: %u bit-times per character exceeds the 16 bit encoder word\n",
+                    bit_times);
+            return -1;
         }
     }
 
@@ -118,7 +200,7 @@ int main(int argc, char* argv[])
     uint8_t bits = 16;
     int rc = parse_opts(s, argc, argv, &bits, &input_stream, &output_stream);
     if (rc)
-        return rc;
+        exit(EXIT_FAILURE);
 
     struct {
         encode_pusher *bytes, *carrier;
@@ -145,11 +227,6 @@ int main(int argc, char* argv[])
     if (! output_stream) {
         fprintf(stderr, "Failed to open output stream : %s\n", strerror(errno));
         exit(EXIT_FAILURE);
-    }
-
-    if (s->byte_state.channel > 1) {
-        fprintf(stderr, "Invalid channel %d\n", s->byte_state.channel);
-        return -1;
     }
 
     init_sines(&s->byte_state.bit_state.sample_state.quadrant, s->gain);
