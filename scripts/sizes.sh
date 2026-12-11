@@ -8,6 +8,7 @@ top=$(git rev-parse --show-cdup)
 
 : "${MAX_SIZE_text:=4096}"
 : "${MAX_SIZE_data:=128}"
+: "${MAX_SIZE_rodata:=128}"
 : "${MAX_SIZE_bss:=128}"
 : "${MAX_SIZE_eeprom:=64}"
 
@@ -32,14 +33,14 @@ function section_size ()
 make --directory="$TOP" --jobs ${ALWAYS_MAKE:+--always-make} "$TARGET" &> /dev/null
 
 declare -n section
-for section in text data bss eeprom; do
+for section in text data rodata bss eeprom; do
     # Namerefs being assigned zero count as false for `set -e`:
     section=$(section_size "$TARGET" ".${!section}") || true
 
     printf ".%-7s %6d\n" "${!section}:" "$section"
 done
 
-for section in text data bss eeprom; do
+for section in text data rodata bss eeprom; do
     maxname="MAX_SIZE_${!section}"
     max="${!maxname}"
     if (( section > max )); then
