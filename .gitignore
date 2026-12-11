@@ -14,3 +14,5 @@ sine-gen-8bit
 avr-top
 site.mk
 sim-top
+gen-sim
+listen-sim
