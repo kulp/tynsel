@@ -216,9 +216,10 @@ def test_modest_gaussian_noise_is_survivable():
 
 
 # The matrix as assertions: for every family and level, whether every seed
-# survives. This is the margin as characterized on this branch, before the
-# impulse front-end; the front-end's commit rescues several of these entries
-# and rewrites the table in the same breath rather than letting it rot.
+# survives. This is the margin as characterized with the impulse front-end in
+# place: the limiter bounds what the filters see, so the impulse trains and
+# the low gaussian severities that closed the gate before it now decode, and
+# the table says so rather than promising a margin the code no longer has.
 MATRIX_SEEDS = (0, 1, 2, 3, 4)
 
 MATRIX_EXPECTED = {
@@ -228,19 +229,19 @@ MATRIX_EXPECTED = {
         16: True,
         13: True,
         11: True,
-        9: False,
-        7: False,
-        5: False,
+        9: True,
+        7: True,
+        5: True,
     },
     "clicks": {
-        (0.005, 2.0): False,
-        (0.005, 4.0): False,
-        (0.01, 2.0): False,
-        (0.01, 4.0): False,
-        (0.02, 4.0): False,
-        (0.02, 8.0): False,
-        (0.05, 4.0): False,
-        (0.05, 8.0): False,
+        (0.005, 2.0): True,
+        (0.005, 4.0): True,
+        (0.01, 2.0): True,
+        (0.01, 4.0): True,
+        (0.02, 4.0): True,
+        (0.02, 8.0): True,
+        (0.05, 4.0): True,
+        (0.05, 8.0): True,
     },
     "bandlimit": {0: True},
     "hum": {0: True, 200: True, 800: True, 2000: True, 5000: True},
