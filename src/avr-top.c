@@ -34,6 +34,36 @@
 #include <avr/io.h>
 #include <avr/sleep.h>
 
+// The 20MHz clock is divided down to 1MHz.
+#define OSCILLATOR_HZ (20000000UL)
+#define CLOCK_PRESCALE_DIVISOR (20UL)
+#define CLOCK_MASTER_HZ (OSCILLATOR_HZ / CLOCK_PRESCALE_DIVISOR)
+
+#if CLOCK_MASTER_HZ < 50000 || CLOCK_MASTER_HZ > 1500000
+#error "the system clock must stay inside the ADC's 50 kHz to 1.5 MHz window"
+#endif
+#if CLOCK_MASTER_HZ % SAMPLE_RATE
+#error "the system clock must divide into SAMPLE_RATE exactly"
+#endif
+
+// The sample schedule is run by TCA0, with one period being TOP + 1 ticks: at
+// 1 MHz, 125 gives the 8000 Hz sample rate.
+#define SAMPLE_TICKS (CLOCK_MASTER_HZ / SAMPLE_RATE)
+#define TCA_TOP_VALUE (SAMPLE_TICKS - 1)
+#if TCA_TOP_VALUE < 1 || TCA_TOP_VALUE > 0xFFFF
+#error "the sample period must fit the timer's 16 bit period register"
+#endif
+
+// The ADC clock is a divided form of the master clock.
+#define ADC_PRESC_DIVISOR (4UL)
+#define ADC_CONVERSION_CLOCKS (13UL)
+#if (CLOCK_MASTER_HZ / ADC_PRESC_DIVISOR) < 50000 || (CLOCK_MASTER_HZ / ADC_PRESC_DIVISOR) > 1500000
+#error "the ADC clock must stay inside the 50 kHz to 1.5 MHz window"
+#endif
+#if ADC_CONVERSION_CLOCKS * ADC_PRESC_DIVISOR + ADC_PRESC_DIVISOR / 2 + 2 > SAMPLE_TICKS
+#error "one conversion must complete inside the sample period"
+#endif
+
 // Bit-times of carrier to inject before the modem offers its first byte, to
 // allow for the far side's integrators to warm up.
 #define CARRIER_LEAD_IN_BITS 8
@@ -80,8 +110,35 @@ sines_init CAT(init_sines,ENCODE_BITS);
 
 static void init(BYTE_STATE *bs, DECODE_STATE **ds)
 {
-    DAC0.DATA = 0x7f; // half-scale output
-    DAC0.CTRLA |= DAC_ENABLE_bm | DAC_OUTEN_bm;
+    // The master clock is divided from the main oscillator.
+    CLKCTRL.MCLKCTRLA = CLKCTRL_CLKSEL_OSC20M_gc;
+    CLKCTRL.MCLKCTRLB = CLKCTRL_PEN_bm | CLKCTRL_PDIV_10X_gc;
+
+    // TCA0's overflow leaves on the synchronous channel, the ADC's user
+    // multiplexer takes that channel, and the ADC's start-event input is armed
+    // to listen on it.
+    EVSYS.SYNCCH0 = EVSYS_SYNCCH0_TCA0_OVF_LUNF_gc;
+    EVSYS.ASYNCUSER1 = EVSYS_ASYNCUSER1_SYNCCH0_gc;
+
+    // RESRDY is the event that releases the modem from sleep, and freerun is
+    // left off: the timer's overflow starts each conversion through the event
+    // system, at exactly the sample rate.
+    ADC0.CTRLA = ADC_ENABLE_bm;
+    ADC0.INTCTRL = ADC_RESRDY_bm;
+    ADC0.CTRLC = ADC_PRESC_0_bm;
+    ADC0.EVCTRL = ADC_STARTEI_bm;
+
+    // The counter counts up from BOTTOM and wraps at TOP, and a period is TOP
+    // + 1 ticks, so one conversion lands every SAMPLE_TICKS master-clock
+    // cycles.
+    TCA0_SINGLE_PER = TCA_TOP_VALUE;
+    TCA0_SINGLE_CTRLA = TCA_SINGLE_ENABLE_bm;
+
+    // Turn on the DAC.
+    DAC0.CTRLA = DAC_ENABLE_bm | DAC_OUTEN_bm;
+
+    // Idle sleep parks the CPU between samples and leaves the peripherals running.
+    set_sleep_mode(SLEEP_MODE_IDLE);
 
     sines_init *init_sines = CAT(init_sines,ENCODE_BITS);
 
@@ -129,6 +186,7 @@ _Noreturn static void run(BYTE_STATE *bs, DECODE_STATE *ds)
         else
             encode_carrier(&tt_serial, bs, true, outgoing_channel, 0, &out);
 
+        // Each DATA write into the DAC yields one sample emitted.
         DAC0.DATA = (register8_t)out;
     }
 }
