@@ -13,12 +13,14 @@ the table. The families cover what a copper phone line brings: gaussian
 hiss, switching and lightning impulses, the voice band's own limits, mains
 hum, receiver clipping, and plain line loss.
 
-The test functions at the bottom characterize the demodulator's margins
-against the baseline that was measured when the script was introduced: the
-conditions a healthy decoder must keep surviving, at severities that hold
-whether or not the impulse front-end is present. Running this file under
-pytest runs those checks; running it as a script sweeps every level and
-prints the survivor counts.
+The test functions at the bottom pin the margins the demodulator holds
+with the impulse front-end in place: the clean round trip, the
+transparent voice band, the hum, clipping, loss and modest gaussian
+severities a healthy decoder keeps surviving, and the impulse trains and
+low-snr and double-level severities the limiter bought. A regression that
+drops the limiter turns this file red. Running it under pytest runs those
+checks; running it as a script sweeps every level and prints the
+survivor counts.
 
 Needs numpy and the host tools built (`gmake build/host/gen
 build/host/listen`). Run from anywhere; the tree is found through git.
@@ -200,6 +202,23 @@ def test_line_loss_is_survivable():
 
 def test_modest_gaussian_noise_is_survivable():
     assert survives_every_seed(gen_wave(), "awgn", 13, BASELINE_SEEDS)
+
+
+# The severities below are what the impulse front-end bought: before the
+# limiter, an impulse train this sparse or this loud decoded nothing at any
+# seed, and gaussian noise this low closed the gate entirely.
+def test_sparse_loud_impulse_trains_are_survivable():
+    base = gen_wave()
+    assert survives_every_seed(base, "clicks", (0.005, 2.0), BASELINE_SEEDS)
+    assert survives_every_seed(base, "clicks", (0.05, 8.0), BASELINE_SEEDS)
+
+
+def test_dense_quiet_impulse_trains_are_survivable():
+    assert survives_every_seed(gen_wave(), "clicks", (0.2, 0.75), BASELINE_SEEDS)
+
+
+def test_low_snr_gaussian_noise_is_survivable():
+    assert survives_every_seed(gen_wave(), "awgn", 5, BASELINE_SEEDS)
 
 
 def main():
