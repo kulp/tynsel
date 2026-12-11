@@ -80,11 +80,10 @@ static SERIAL_CONFIG host_serial EEMEM __attribute__((used)) = {
     .stop_bits   = 1,
 };
 
-static const enum channel incoming_channel = CHAN_ONE;
-static const enum channel outgoing_channel = CHAN_ZERO;
+enum channel outgoing_channel EEMEM = CHAN_ZERO;
 
-static AUDIO_CONFIG incoming EEMEM = {
-    .channel     = incoming_channel,
+AUDIO_CONFIG incoming EEMEM = {
+    .channel     = CHAN_ONE,
     .window_size = 6,
     .threshold   = 256,
     .hysteresis  = 10,
@@ -182,7 +181,7 @@ _Noreturn static void run(BYTE_STATE *bs, DECODE_STATE *ds)
         DECODE_DATA_TYPE audio_in = (DECODE_DATA_TYPE)ADC0.RES;
         // The pump's return value is the character-complete signal.
         bool framed = false;
-        framed = pump_decoder(&tt_serial, &incoming, COEFF_PAIR(incoming_channel),
+        framed = pump_decoder(&tt_serial, &incoming, COEFF_PAIR(incoming.channel),
                               ds, &audio_in, &received);
         if (framed)
             host_write(received);
