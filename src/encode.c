@@ -50,18 +50,18 @@ static void encode_sample(SAMPLE_STATE *s, PHASE_STEP step, DATA_TYPE *out)
     *out = (ENCODE_DATA_TYPE)PORT_READ_PROG_WORD(ptr) ^ half;
 }
 
-static inline PHASE_STEP get_phase_step(uint16_t freq)
+// Every frequency in FREQUENCY_LIST is a compile-time constant, and so is the
+// sample rate, so the phase step for each channel and bit can be computed
+// when the table is built instead of divided at run time: the 32-bit product
+// and quotient that the run-time form needs cost more flash than a table
+// lookup does.
+static inline PHASE_STEP get_phase_step(enum channel channel, enum bit bit)
 {
-    return (PHASE_STEP)(MINOR_PER_CYCLE * freq / SAMPLE_RATE);
-}
+    #define INIT_STEP(X,Y,FREQ) [X][Y] = (PHASE_STEP)((MINOR_PER_CYCLE * (FREQ)) / SAMPLE_RATE),
 
-static inline uint16_t get_frequency(enum channel channel, enum bit bit)
-{
-    #define INIT_2D_ARRAY(X,Y,Z) [X][Y] = Z,
+    static const PHASE_STEP PROGMEM steps[CHAN_max][BIT_max] = { FREQUENCY_LIST(INIT_STEP) };
 
-    static const uint16_t PROGMEM freqs[CHAN_max][BIT_max] = { FREQUENCY_LIST(INIT_2D_ARRAY) };
-
-    return PORT_READ_PROG_WORD(&freqs[channel][bit]);
+    return PORT_READ_PROG_WORD(&steps[channel][bit]);
 }
 
 static bool encode_bit(BIT_STATE *s, bool newbit, enum channel channel, enum bit bit, DATA_TYPE *out)
@@ -76,7 +76,7 @@ static bool encode_bit(BIT_STATE *s, bool newbit, enum channel channel, enum bit
             // if no new bit, switch back to the idle bit in the most-recent channel
             bit = BIT_ONE;
         }
-        s->step = get_phase_step(get_frequency(s->channel, bit));
+        s->step = get_phase_step(s->channel, bit);
     }
 
     if (s->samples_remaining) {
