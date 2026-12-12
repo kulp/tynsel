@@ -7,7 +7,7 @@ here="$(dirname "$0")"
 : "${LISTEN:=$TOP/build/host/listen}"
 ${TRAP:-trap} "rm -rf $temp" EXIT
 
-fail ()
+fail()
 {
     echo "bad: $1, $temp"
     exit 1
@@ -22,12 +22,15 @@ fail ()
 # happen to warm up without the false edge, which is why this sweeps the window
 # instead of using one.
 
-for chan in 0 1; do
+for chan in 0 1
+do
     printf 'HELLO WORLD' | "$GEN" -C "$chan" > "$temp/message-raw"
     printf '' | "$GEN" -C 0 > "$temp/carrier-raw"
 
-    for window in 2 3 4 5 6 7 8; do
-        for offset in 4 12; do
+    for window in 2 3 4 5 6 7 8
+    do
+        for offset in 4 12
+        do
             # A carrier stream carries no start bit, so there is nothing to decode.
             "$LISTEN" -C "$chan" -W "$window" -T 10 -H 10 -O "$offset" \
                 < "$temp/carrier-raw" > "$temp/carrier-out"

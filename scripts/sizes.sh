@@ -13,17 +13,20 @@ top=$(git rev-parse --show-cdup)
 : "${MAX_SIZE_bss:=128}"
 : "${MAX_SIZE_eeprom:=64}"
 
-function summate ()
+function summate()
 {
     let sum=0
-    while read addend; do let sum=$sum+$addend; done
+    while read addend; do let sum=sum+addend; done
     echo $sum
 }
 
-function section_size ()
+function section_size()
 {
     avr-readelf --wide --section-details $1 | fgrep --after=1 "$2" | tail -n1 |
-        (read kind addr off size rest ; echo $(( 0x$size )))
+        (
+            read kind addr off size rest
+            echo $((0x$size))
+        )
 }
 
 # Build only what is stale. The forced rebuild belongs to callers that swap
@@ -34,7 +37,8 @@ function section_size ()
 make --directory="$TOP" --jobs ${ALWAYS_MAKE:+--always-make} "$TARGET" &> /dev/null
 
 declare -n section
-for section in text data rodata bss eeprom; do
+for section in text data rodata bss eeprom
+do
     # Namerefs being assigned zero count as false for `set -e`:
     section=$(section_size "$TARGET" ".${!section}") || true
 
@@ -44,24 +48,28 @@ done
 # The zero-initialized section has no image and the EEPROM section lives in the
 # part's own EEPROM, so neither is counted here.
 flash_total=0
-for section_name in text rodata data; do
+for section_name in text rodata data
+do
     sz=$(section_size "$TARGET" ".$section_name") || true
-    flash_total=$(( flash_total + ${sz:-0} ))
+    flash_total=$((flash_total + ${sz:-0}))
 done
 
 printf '%-8s %6d\n' "flash:" "$flash_total"
 
-for section in text data rodata bss eeprom; do
+for section in text data rodata bss eeprom
+do
     maxname="MAX_SIZE_${!section}"
     max="${!maxname}"
-    if (( section > max )); then
+    if ((section > max))
+    then
         echo >&2 "$0: section ${!section} is larger than the maximum $max"
         exit 1
     fi
 done
 
 max="${MAX_SIZE_flash}"
-if (( flash_total > max )); then
+if ((flash_total > max))
+then
     echo >&2 "$0: the flash image is larger than the maximum $max"
     exit 1
 fi

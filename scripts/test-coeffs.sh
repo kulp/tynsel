@@ -7,7 +7,7 @@ here="$(dirname "$0")"
 : "${LISTEN:=$TOP/build/host/listen}"
 ${TRAP:-trap} "rm -rf $temp" EXIT
 
-fail ()
+fail()
 {
     echo "bad: $1, $temp"
     exit 1
@@ -20,7 +20,8 @@ fail ()
 # from each channel, and channel one then decoded nothing at all.
 
 message='HELLO WORLD'
-for channel in 0 1; do
+for channel in 0 1
+do
     printf '%s' "$message" |
         "$GEN" -C "$channel" > "$temp/channel$channel-raw"
     "$LISTEN" -C "$channel" -W 7 -T 10 -H 10 -O 12 \
