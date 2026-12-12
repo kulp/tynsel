@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-here=$(dirname $0)
+here=$(dirname "$0")
 top=$(git rev-parse --show-cdup)
 
 : "${TOP:=${top:-.}}"
@@ -22,7 +22,7 @@ function summate()
 
 function section_size()
 {
-    avr-readelf --wide --section-details $1 | fgrep --after=1 "$2" | tail -n1 |
+    avr-readelf --wide --section-details "$1" | fgrep --after=1 "$2" | tail -n1 |
         (
             read kind addr off size rest
             echo $((0x$size))
