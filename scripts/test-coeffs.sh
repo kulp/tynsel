@@ -7,7 +7,7 @@ here="$(dirname "$0")"
 : "${LISTEN:=$TOP/build/host/listen}"
 ${TRAP:-trap} "rm -rf $temp" EXIT
 
-fail ()
+fail()
 {
     echo "bad: $1, $temp"
     exit 1
