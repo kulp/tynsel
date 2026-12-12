@@ -12,11 +12,12 @@ gain=0.8
 outdir=$(mktemp -d)
 echo "outdir: $outdir"
 
+# shellcheck source=scripts/bash_functions
 source "$here"/bash_functions
 
 function random_bytes()
 {
-    LC_ALL=C tr -dc '[[:cntrl:][:space:][:graph:]]' < /dev/urandom | dd bs="${1:-100}" count=1 2> /dev/null || true
+    LC_ALL=C tr -dc '[:cntrl:][:space:][:graph:]' < /dev/urandom | dd bs="${1:-100}" count=1 2> /dev/null || true
 }
 
 function noise()
@@ -34,8 +35,6 @@ function generate_audio()
 
 function mix()
 {
-    local file=$1
-    local noise_file=$2
     sox -m -t raw -r $sample_rate -e signed -b $bits_per_sample "$@" -t raw -
 }
 
@@ -55,7 +54,7 @@ do
     for noise_level in 0 0.1 0.2 0.4 0.8
     do
         noise=$(mktemp "$outdir"/noise-$noise_level.XXXXXX)
-        noise $(compute_duration $byte_count) $noise_level > "$noise"
+        noise "$(compute_duration "$byte_count")" $noise_level > "$noise"
         mix "$rand".audio "$noise" > "$rand".audio.noised-$noise_level
 
         for threshold in 1 16 256 1024
@@ -68,7 +67,7 @@ do
                     do
                         (
                             out=$outdir/bits_per_sample$bits_per_sample/chan$channel/run$run.$stem/noise$noise_level/window$window/threshold$threshold/hysteresis$hysteresis/offset$offset/$stem.decoded
-                            mkdir -p $(dirname "$out")
+                            mkdir -p "$(dirname "$out")"
                             if [[ ! -e $out ]]
                             then # assume existence implies previous completion
                                 "$here"/../listen -C $channel -W "$window" -T $threshold -H "$hysteresis" -O "$offset" < "$rand".audio.noised-$noise_level 2> /dev/null > "$out"

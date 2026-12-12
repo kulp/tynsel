@@ -63,7 +63,7 @@ bytes=$(
     n=32
     while [ $n -le 126 ]
     do
-        printf "\\$(printf '%03o' "$n")"
+        printf '%b' "\\$(printf '%03o' "$n")"
         n=$((n + 1))
     done
 )
