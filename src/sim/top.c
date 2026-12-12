@@ -87,8 +87,8 @@ static FILE *text_out;
 // The part's configuration lives in EEPROM, and in the simulator that object
 // is ordinary memory the harness may seed before main: the wrapper's flags
 // ride that path, exactly as a programmer riding it on the real part would.
-extern AUDIO_CONFIG incoming;
-extern enum channel outgoing_channel;
+extern AUDIO_CONFIG tynsel_incoming;
+extern enum channel tynsel_outgoing;
 
 static void write_gen_sample(int8_t sample);
 
@@ -271,7 +271,7 @@ static int gen_sim_main(int argc, char *argv[])
     }
 
     gen_bits = (unsigned) bits;
-    outgoing_channel = (enum channel) channel;
+    tynsel_outgoing = (enum channel) channel;
     gen_out = output_name && strcmp(output_name, "-") ? fopen(output_name, "wb") : stdout;
     if (! gen_out) {
         perror(output_name);
@@ -319,9 +319,9 @@ static int gen_sim_main(int argc, char *argv[])
 // programmer writes to the real part's EEPROM, so they decide the verdicts.
 static int listen_sim_main(int argc, char *argv[])
 {
-    long channel = incoming.channel, window = incoming.window_size;
-    long threshold = incoming.threshold, hysteresis = incoming.hysteresis;
-    long offset = incoming.offset, bits = 16;
+    long channel = tynsel_incoming.channel, window = tynsel_incoming.window_size;
+    long threshold = tynsel_incoming.threshold, hysteresis = tynsel_incoming.hysteresis;
+    long offset = tynsel_incoming.offset, bits = 16;
     const char *input_name = NULL, *output_name = NULL;
     int ch;
 
@@ -342,11 +342,11 @@ static int listen_sim_main(int argc, char *argv[])
     }
     // Seed the part's configuration object: the same bytes a programmer
     // writes to the real part's EEPROM arrive by this path.
-    incoming.channel     = (enum channel) channel;
-    incoming.window_size = (uint8_t) window;
-    incoming.threshold   = (POWER_OUT_DATA) threshold;
-    incoming.hysteresis  = (int8_t) hysteresis;
-    incoming.offset      = (int8_t) offset;
+    tynsel_incoming.channel     = (enum channel) channel;
+    tynsel_incoming.window_size = (uint8_t) window;
+    tynsel_incoming.threshold   = (POWER_OUT_DATA) threshold;
+    tynsel_incoming.hysteresis  = (int8_t) hysteresis;
+    tynsel_incoming.offset      = (int8_t) offset;
 
     listen_bits = (unsigned) bits;
     text_out = output_name && strcmp(output_name, "-") ? fopen(output_name, "wb") : stdout;
