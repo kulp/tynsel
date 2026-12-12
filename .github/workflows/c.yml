@@ -36,4 +36,6 @@ jobs:
         sudo apt-get update
         sudo apt-get install -y shellcheck shfmt precious
         pip install ruff
+        curl -sSfL -o shfmt https://github.com/mvdan/sh/releases/download/v3.15.0/shfmt_v3.15.0_linux_amd64
+        sudo install -m 0755 shfmt /usr/local/bin/shfmt
     - run: precious lint --all
