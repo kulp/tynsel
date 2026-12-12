@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-here=$(dirname "$0")
 top=$(git rev-parse --show-cdup)
 
 : "${TOP:=${top:-.}}"
@@ -15,16 +14,16 @@ top=$(git rev-parse --show-cdup)
 
 function summate()
 {
-    let sum=0
-    while read addend; do let sum=sum+addend; done
+    ((sum = 0))
+    while read -r addend; do ((sum += addend)); done
     echo $sum
 }
 
 function section_size()
 {
-    avr-readelf --wide --section-details "$1" | fgrep --after=1 "$2" | tail -n1 |
+    avr-readelf --wide --section-details "$1" | grep -F --after=1 "$2" | tail -n1 |
         (
-            read kind addr off size rest
+            read -r _kind _addr _off size rest
             echo $((0x$size))
         )
 }

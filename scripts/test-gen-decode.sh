@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2015
 set -euo pipefail
 temp=$(mktemp -d)
 here="$(dirname "$0")"
@@ -42,7 +43,6 @@ printf 'ABC\xC3' | "$GEN" > "$temp"/framed 2> "$temp"/rejected
     )
 
 # The firmware top, compiled and run for the host.
-# shellcheck disable=SC2015
 "$here"/test-sim.sh > /dev/null &&
     echo "good: sim top" || (
         echo "bad: sim top, $temp"
