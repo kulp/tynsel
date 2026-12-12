@@ -7,7 +7,7 @@ here="$(dirname "$0")"
 : "${LISTEN:=$TOP/build/host/listen}"
 ${TRAP:-trap} "rm -rf $temp" EXIT
 
-fail ()
+fail()
 {
     echo "bad: $1, $temp"
     exit 1
@@ -48,9 +48,10 @@ echo "good: framing matches between gen and listen"
 # eight data bits and no parity is eleven bit-times per character like Bell 103,
 # so listen cannot tell the two apart, and it decodes 0xC3 as the character it
 # does not mean.
-printf 'ABC\xC3' | "$GEN" -D 8 -P 0 > "$temp/mismatched-raw" 2>/dev/null
+printf 'ABC\xC3' | "$GEN" -D 8 -P 0 > "$temp/mismatched-raw" 2> /dev/null
 if "$LISTEN" -C 0 -W 7 -T 10 -H 10 -O 12 < "$temp/mismatched-raw" |
-        cmp -s <(printf 'ABC') -; then
+    cmp -s <(printf 'ABC') -
+then
     fail "eight data bits round tripped through a seven-bit decoder"
 fi
 
@@ -58,7 +59,14 @@ echo "good: mismatched framing does not round trip"
 
 # Every byte seven data bits can represent has to come back unchanged, with no
 # framing options on either end.
-bytes=$(n=32; while [ $n -le 126 ]; do printf "\\$(printf '%03o' "$n")"; n=$((n + 1)); done)
+bytes=$(
+    n=32
+    while [ $n -le 126 ]
+    do
+        printf '%b' "\\$(printf '%03o' "$n")"
+        n=$((n + 1))
+    done
+)
 printf '%s' "$bytes" | "$GEN" > "$temp/all7-raw" 2> "$temp/all7-err"
 "$LISTEN" -C 0 -W 7 -T 10 -H 10 -O 12 < "$temp/all7-raw" > "$temp/all7-out"
 printf '%s' "$bytes" | cmp - "$temp/all7-out" ||
