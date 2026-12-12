@@ -80,11 +80,10 @@ static SERIAL_CONFIG host_serial EEMEM __attribute__((used)) = {
     .stop_bits   = 1,
 };
 
-static const enum channel incoming_channel = CHAN_ONE;
-static const enum channel outgoing_channel = CHAN_ZERO;
+enum channel tynsel_outgoing EEMEM = CHAN_ZERO;
 
-static AUDIO_CONFIG incoming EEMEM = {
-    .channel     = incoming_channel,
+AUDIO_CONFIG tynsel_incoming EEMEM = {
+    .channel     = CHAN_ONE,
     .window_size = 6,
     .threshold   = 256,
     .hysteresis  = 10,
@@ -182,7 +181,8 @@ _Noreturn static void run(BYTE_STATE *bs, DECODE_STATE *ds)
         DECODE_DATA_TYPE audio_in = (DECODE_DATA_TYPE)ADC0.RES;
         // The pump's return value is the character-complete signal.
         bool framed = false;
-        framed = pump_decoder(&tt_serial, &incoming, COEFF_PAIR(incoming_channel),
+        framed = pump_decoder(&tt_serial, &tynsel_incoming,
+                              COEFF_PAIR(tynsel_incoming.channel),
                               ds, &audio_in, &received);
         if (framed)
             host_write(received);
@@ -209,10 +209,10 @@ _Noreturn static void run(BYTE_STATE *bs, DECODE_STATE *ds)
         // distinguishes modulating a byte from holding carrier.
         ENCODE_DATA_TYPE out = 0;
         if (sending) {
-            if (encode_bytes(&tt_serial, bs, true, outgoing_channel, byte, &out))
+            if (encode_bytes(&tt_serial, bs, true, tynsel_outgoing, byte, &out))
                 sending = false;
         } else {
-            encode_carrier(&tt_serial, bs, true, outgoing_channel, 0, &out);
+            encode_carrier(&tt_serial, bs, true, tynsel_outgoing, 0, &out);
         }
 
         // Each DATA write into the DAC yields one sample emitted.
@@ -230,7 +230,7 @@ static void fini(BYTE_STATE *bs, DECODE_STATE **ds)
 
 int main()
 {
-    BYTE_STATE bs = { .channel = outgoing_channel };
+    BYTE_STATE bs = { .channel = tynsel_outgoing };
     DECODE_STATE *ds = NULL;
 
     init(&bs, &ds);

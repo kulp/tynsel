@@ -73,7 +73,12 @@ test-sizes: build/hw/avr-top
 
 # The `generic` target builds things that need no special hardware.
 generic: build/host/gen build/host/listen build/host/sine-gen-8bit build/host/sine-gen-16bit
-generic: build/host/sim-top
+generic: build/host/sim-top build/host/gen-sim build/host/listen-sim
+
+# The wrapper names are the same binary: the basename of argv[0] picks the
+# mode, so each symlink needs nothing but sim-top to exist.
+build/host/gen-sim build/host/listen-sim: build/host/sim-top
+	ln -sf sim-top $@
 
 test: test-sim
 .PHONY: test-sim
