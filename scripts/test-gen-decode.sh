@@ -9,9 +9,9 @@ ${TRAP:-trap} "rm -rf $temp" EXIT
 
 # Channel 0, the pair the modem injects: 1070 and 1270 Hz, 500 printable bytes in
 # and back out.
-head -c500 /dev/urandom | LC_ALL=C tr -c '[:graph:]' ' ' > $temp/str || true
-"$GEN" -F $temp/str |
-    tee $temp/gen-raw |
+head -c500 /dev/urandom | LC_ALL=C tr -c '[:graph:]' ' ' > "$temp"/str || true
+"$GEN" -F "$temp"/str |
+    tee "$temp"/gen-raw |
     "$LISTEN" -C 0 -W 7 -T 10 -H 10 -O 12 |
     tee "$temp"/decoded |
     cmp "$temp"/str /dev/stdin &&
