@@ -71,6 +71,11 @@ endif
 test-sizes: build/hw/avr-top
 	./scripts/sizes.sh
 
+test: test-noise-sweep
+.PHONY: test-noise-sweep
+test-noise-sweep: build/host/gen build/host/listen
+	uv run --with pytest --with numpy pytest scripts/noise_sweep.py -q
+
 # The `generic` target builds things that need no special hardware.
 generic: build/host/gen build/host/listen build/host/sine-gen-8bit build/host/sine-gen-16bit
 generic: build/host/sim-top
