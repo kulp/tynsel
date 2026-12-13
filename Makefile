@@ -47,22 +47,22 @@ test: all
 test: test-gen-decode
 .PHONY: test-gen-decode
 test-gen-decode: build/host/gen build/host/listen
-	./scripts/test-gen-decode.sh
+	$(RUN_PREFIX) ./scripts/test-gen-decode.sh
 
 test: test-start-bit
 .PHONY: test-start-bit
 test-start-bit: build/host/gen build/host/listen
-	./scripts/test-start-bit.sh
+	$(RUN_PREFIX) ./scripts/test-start-bit.sh
 
 test: test-coeffs
 .PHONY: test-coeffs
 test-coeffs: build/host/gen build/host/listen
-	./scripts/test-coeffs.sh
+	$(RUN_PREFIX) ./scripts/test-coeffs.sh
 
 test: test-framing
 .PHONY: test-framing
 test-framing: build/host/gen build/host/listen
-	./scripts/test-framing.sh
+	$(RUN_PREFIX) ./scripts/test-framing.sh
 
 ifneq ($(HAVE_AVR_GCC),)
 test: test-sizes
@@ -83,6 +83,8 @@ build/host/gen-sim build/host/listen-sim: build/host/sim-top
 
 test: test-sim
 .PHONY: test-sim
+test-sim: RUN_PREFIX = ./scripts/test-sim-matrix.sh
+test-sim: test-gen-decode test-start-bit test-coeffs test-framing
 test-sim: build/host/gen build/host/listen build/host/sim-top
 	./scripts/test-sim.sh
 
