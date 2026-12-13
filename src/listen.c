@@ -148,11 +148,8 @@ int main(int argc, char *argv[])
     FILE *output_stream = stdout;
 
     AUDIO_CONFIG audio = {
-        .channel     = CHAN_ZERO,
-        .window_size = 7,
-        .threshold   = 10,
-        .hysteresis  = 10,
-        .offset      = 12,
+        .channel = CHAN_ZERO,
+        AUDIO_TUNING,
     };
 
     uint8_t bits = 16;

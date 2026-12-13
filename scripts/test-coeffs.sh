@@ -23,7 +23,7 @@ message='HELLO WORLD'
 for channel in 0 1; do
     printf '%s' "$message" |
         "$GEN" -C "$channel" > "$temp/channel$channel-raw"
-    "$LISTEN" -C "$channel" -W 7 -T 10 -H 10 -O 12 \
+    "$LISTEN" -C "$channel" \
         < "$temp/channel$channel-raw" > "$temp/decoded$channel"
     # The demodulator has to come to a decision about the carrier lead-in before
     # it reads a character, so the decode has to be byte for byte the message.
@@ -35,9 +35,9 @@ done
 # Both channels round tripping is only meaningful while they stay distinguishable,
 # so audio from one must not decode through the other's filter pair either.
 printf '%s' "$message" | "$GEN" -C 1 > "$temp/fm-raw"
-"$LISTEN" -C 0 -W 7 -T 10 -H 10 -O 12 < "$temp/fm-raw" > "$temp/fm-as-am"
+"$LISTEN" -C 0 < "$temp/fm-raw" > "$temp/fm-as-am"
 printf '%s' "$message" | "$GEN" -C 0 > "$temp/am-raw"
-"$LISTEN" -C 1 -W 7 -T 10 -H 10 -O 12 < "$temp/am-raw" > "$temp/am-as-fm"
+"$LISTEN" -C 1 < "$temp/am-raw" > "$temp/am-as-fm"
 test ! -s "$temp/fm-as-am" ||
     fail "channel one audio decodes through channel zero"
 test ! -s "$temp/am-as-fm" ||

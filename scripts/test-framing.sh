@@ -22,10 +22,10 @@ fail()
 # The framing gen must use unless told otherwise, and the same framing asked for
 # by hand, have to produce the same audio and the same text.
 printf 'ABC\xC3' | "$GEN" > "$temp/default-raw" 2> "$temp/default-err"
-"$LISTEN" -C 0 -W 7 -T 10 -H 10 -O 12 < "$temp/default-raw" > "$temp/default-out"
+"$LISTEN" -C 0 < "$temp/default-raw" > "$temp/default-out"
 printf 'ABC\xC3' |
     "$GEN" -D 7 -P 1 -T 2 > "$temp/bell103-raw" 2> "$temp/bell103-err"
-"$LISTEN" -C 0 -W 7 -T 10 -H 10 -O 12 < "$temp/bell103-raw" > "$temp/bell103-out"
+"$LISTEN" -C 0 < "$temp/bell103-raw" > "$temp/bell103-out"
 
 cmp "$temp/default-raw" "$temp/bell103-raw" ||
     fail "gen defaults are not Bell 103 framing"
@@ -49,7 +49,7 @@ echo "good: framing matches between gen and listen"
 # so listen cannot tell the two apart, and it decodes 0xC3 as the character it
 # does not mean.
 printf 'ABC\xC3' | "$GEN" -D 8 -P 0 > "$temp/mismatched-raw" 2> /dev/null
-if "$LISTEN" -C 0 -W 7 -T 10 -H 10 -O 12 < "$temp/mismatched-raw" |
+if "$LISTEN" -C 0 < "$temp/mismatched-raw" |
     cmp -s <(printf 'ABC') -
 then
     fail "eight data bits round tripped through a seven-bit decoder"
@@ -67,7 +67,7 @@ bytes=$(
     done
 )
 printf '%s' "$bytes" | "$GEN" > "$temp/all7-raw" 2> "$temp/all7-err"
-"$LISTEN" -C 0 -W 7 -T 10 -H 10 -O 12 < "$temp/all7-raw" > "$temp/all7-out"
+"$LISTEN" -C 0 < "$temp/all7-raw" > "$temp/all7-out"
 printf '%s' "$bytes" | cmp - "$temp/all7-out" ||
     fail "not every seven-bit byte round tripped"
 test ! -s "$temp/all7-err" ||

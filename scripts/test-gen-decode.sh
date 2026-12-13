@@ -13,7 +13,7 @@ ${TRAP:-trap} "rm -rf $temp" EXIT
 head -c500 /dev/urandom | LC_ALL=C tr -c '[:graph:]' ' ' > "$temp"/str || true
 "$GEN" -F "$temp"/str |
     tee "$temp"/gen-raw |
-    "$LISTEN" -C 0 -W 7 -T 10 -H 10 -O 12 |
+    "$LISTEN" -C 0 |
     tee "$temp"/decoded |
     cmp "$temp"/str /dev/stdin &&
     echo "good: channel 0" || (
@@ -24,7 +24,7 @@ head -c500 /dev/urandom | LC_ALL=C tr -c '[:graph:]' ' ' > "$temp"/str || true
 # Channel 1, the pair the teletype answers on: 2025 and 2225 Hz.
 head -c500 /dev/urandom | LC_ALL=C tr -c '[:graph:]' ' ' > "$temp"/answer || true
 "$GEN" -C 1 -F "$temp"/answer |
-    "$LISTEN" -C 1 -W 7 -T 10 -H 10 -O 12 |
+    "$LISTEN" -C 1 |
     cmp "$temp"/answer /dev/stdin &&
     echo "good: channel 1" || (
         echo "bad: channel 1, $temp"
@@ -34,7 +34,7 @@ head -c500 /dev/urandom | LC_ALL=C tr -c '[:graph:]' ' ' > "$temp"/answer || tru
 # Bell 103 framing: a byte with the eighth bit set has no representation in seven
 # data bits, and gen reports the drop instead of masking the byte into another one.
 printf 'ABC\xC3' | "$GEN" > "$temp"/framed 2> "$temp"/rejected
-"$LISTEN" -C 0 -W 7 -T 10 -H 10 -O 12 < "$temp"/framed |
+"$LISTEN" -C 0 < "$temp"/framed |
     cmp <(printf 'ABC') /dev/stdin &&
     grep -q 'no representation in 7 data bits' "$temp"/rejected &&
     echo "good: framing" || (
