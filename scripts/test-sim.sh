@@ -19,7 +19,7 @@ printf 'hello from the terminal' | "$GEN" -C 1 > "$temp/answer.raw"
 # width of the DAC, and a demodulator reads them back byte for byte; the burst
 # has to survive whole, not just its last character.
 printf 'hello' > "$temp/want-byte"
-"$LISTEN" -b 8 -C 0 -W 7 -T 10 -H 10 -O 12 < "$temp/injected.raw" > "$temp/modulated"
+"$LISTEN" -b 8 -C 0 < "$temp/injected.raw" > "$temp/modulated"
 
 # shellcheck disable=SC2015
 cmp "$temp/want" "$temp/heard" &&
