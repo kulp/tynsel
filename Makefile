@@ -47,22 +47,22 @@ test: all
 test: test-gen-decode
 .PHONY: test-gen-decode
 test-gen-decode: build/host/gen build/host/listen
-	./scripts/test-gen-decode.sh
+	$(RUN_PREFIX) ./scripts/test-gen-decode.sh
 
 test: test-start-bit
 .PHONY: test-start-bit
 test-start-bit: build/host/gen build/host/listen
-	./scripts/test-start-bit.sh
+	$(RUN_PREFIX) ./scripts/test-start-bit.sh
 
 test: test-coeffs
 .PHONY: test-coeffs
 test-coeffs: build/host/gen build/host/listen
-	./scripts/test-coeffs.sh
+	$(RUN_PREFIX) ./scripts/test-coeffs.sh
 
 test: test-framing
 .PHONY: test-framing
 test-framing: build/host/gen build/host/listen
-	./scripts/test-framing.sh
+	$(RUN_PREFIX) ./scripts/test-framing.sh
 
 ifneq ($(HAVE_AVR_GCC),)
 test: test-sizes
@@ -74,9 +74,17 @@ test-sizes: build/hw/avr-top
 # The `generic` target builds things that need no special hardware.
 generic: build/host/gen build/host/listen build/host/sine-gen-8bit build/host/sine-gen-16bit
 generic: build/host/sim-top
+generic: build/host/gen-sim build/host/listen-sim
+
+# The wrapper names are the same binary: the basename of argv[0] picks the
+# mode, so each symlink needs nothing but sim-top to exist.
+build/host/gen-sim build/host/listen-sim: build/host/sim-top
+	ln -sf sim-top $@
 
 test: test-sim
 .PHONY: test-sim
+test-sim: RUN_PREFIX = ./scripts/test-sim-matrix.sh
+test-sim: test-gen-decode test-start-bit test-coeffs test-framing
 test-sim: build/host/gen build/host/listen build/host/sim-top
 	./scripts/test-sim.sh
 
