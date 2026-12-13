@@ -83,11 +83,8 @@ static SERIAL_CONFIG host_serial EEMEM __attribute__((used)) = {
 enum channel tynsel_outgoing EEMEM = CHAN_ZERO;
 
 AUDIO_CONFIG tynsel_incoming EEMEM = {
-    .channel     = CHAN_ONE,
-    .window_size = 6,
-    .threshold   = 256,
-    .hysteresis  = 10,
-    .offset      = 12,
+    .channel = CHAN_ONE,
+    AUDIO_TUNING,
 };
 
 // These flags will be tripped by interrupt handlers

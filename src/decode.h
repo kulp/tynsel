@@ -49,6 +49,14 @@ typedef struct {
     int8_t       offset;
 } AUDIO_CONFIG;
 
+// The default AUDIO_CONFIG parameters as an initializer list. The channel is
+// deliberately not set here.
+#define AUDIO_TUNING \
+    .window_size = 7, \
+    .threshold   = 10, \
+    .hysteresis  = 10, \
+    .offset      = 12
+
 typedef struct decode_state DECODE_STATE;
 
 typedef DECODE_STATE *decode_init();
