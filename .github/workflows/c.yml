@@ -19,8 +19,10 @@ jobs:
 
     steps:
     - uses: actions/checkout@v1
+    - uses: astral-sh/setup-uv@v6
     - run: make WERROR=1 all
     - run: make test
+    - run: uv run --with pytest --with numpy pytest scripts/noise_sweep.py -q
 
   lint:
 
