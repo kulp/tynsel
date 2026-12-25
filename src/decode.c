@@ -169,6 +169,22 @@ bool CAT(pump_decoder,DECODE_BITS)(
     )
 {
     DECODE_DATA_TYPE *in = (DECODE_DATA_TYPE*)p;
+    // Impulse front-end: a limiter bounds the switching transients a phone
+    // line throws off before their energy can enter the filters and
+    // dominate the squared window sums downstream. The bound sits at three
+    // eighths of the sample type's span: a tone at nominal full scale peaks
+    // near a quarter of it, so the limiter stays out of the signal's way
+    // while catching anything louder than the line can legitimately carry.
+    // The product is formed in `uint32_t` because an `int` is only 16 bits on
+    // some targets we support, and `INT16_MAX` would overflow it.
+    #define FILTER_HALF_MAX (sizeof(FILTER_IN_DATA) == 1 ? INT8_MAX : INT16_MAX)
+    #define FRONT_LIMIT ((FILTER_IN_DATA)(((uint32_t)FILTER_HALF_MAX + 1) * 3 / 8))
+    FILTER_IN_DATA lim = *in;
+    if (lim > FRONT_LIMIT)
+        lim = FRONT_LIMIT;
+    else if (lim < -FRONT_LIMIT)
+        lim = -FRONT_LIMIT;
+    in = &lim;
 
     FILTER_OUT_DATA f[2] = { 0 };
     if (
