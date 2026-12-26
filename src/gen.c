@@ -133,6 +133,7 @@ static int parse_opts(struct gen_state *s, int argc, char *argv[], uint8_t *bits
                 if (parse_opt("C", optarg, 0, CHAN_max - 1, &value))
                     return -1;
                 s->byte_state.channel = (enum channel) value;
+                s->byte_state.bit_state.channel = (enum channel) value;
                 break;
 
             case 'G':
