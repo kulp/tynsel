@@ -22,9 +22,7 @@ The computed header `coeffs_8000_150_.h` is checked in, so an ordinary build nee
 
     make REGEN_COEFFS=1 coeffs_8000_150_.h
 
-Unless you are building for an AVR target like the [ATTINY412], you probably want to build just the `gen` and `listen` targets:
-
-    make gen listen
+You can build host-only binaries (like `gen` and `listen`) via `make generic`.
 
 ## Basic functionality
 
